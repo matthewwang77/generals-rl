@@ -1,7 +1,7 @@
 import numpy as np
 from .engine import EMPTY, P1, P2, MOUNTAIN, DIRS, N_DIRS
 
-WAVE_THRESHOLD = 12  # 扩张时攒到这个兵力再连跳探索
+WAVE_THRESHOLD = 13  # 扩张时攒到这个兵力再连跳探索（攻略「等 13 兵」）
 
 
 class RandomBot:
@@ -58,7 +58,7 @@ class BaselineBot:
             biggest = int(env.army[env.owner == player].max())
             if biggest < WAVE_THRESHOLD:
                 return None  # 等待攒一波兵，再连跳探索
-            target = self._nearest(env, player, cheap_empty)
+            target = self._closest(env, player, cheap_empty, furthest=True)
             a = self._march(env, player, enemy, acts, target)
             if a is not None:
                 return a
@@ -66,7 +66,7 @@ class BaselineBot:
         # 6. 攻城
         castles = np.argwhere(env.city & (env.owner == EMPTY) & vis)
         if len(castles):
-            a = self._march(env, player, enemy, acts, self._nearest(env, player, castles))
+            a = self._march(env, player, enemy, acts, self._closest(env, player, castles))
             if a is not None:
                 return a
         return acts[0]
@@ -119,7 +119,7 @@ class BaselineBot:
                         best, best_score = a, score
         return best
 
-    def _nearest(self, env, player, candidates):
+    def _closest(self, env, player, candidates, furthest=False):
         n = env.size
         from collections import deque
         dist = np.full((n, n), -1, dtype=int)
@@ -135,10 +135,12 @@ class BaselineBot:
                         and env.owner[rr, cc] != MOUNTAIN):
                     dist[rr, cc] = dist[r, c] + 1
                     q.append((rr, cc))
-        best, bestd = None, 1e9
+        best, bestd = None, (-1 if furthest else 1e9)
         for cand in candidates:
             r, c = int(cand[0]), int(cand[1])
-            if 0 <= dist[r, c] < bestd:
+            if dist[r, c] < 0:
+                continue
+            if (furthest and dist[r, c] > bestd) or (not furthest and dist[r, c] < bestd):
                 best, bestd = (r, c), dist[r, c]
         return best
 
