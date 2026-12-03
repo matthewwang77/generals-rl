@@ -71,6 +71,30 @@ class Env:
         self.army[mine] += 1
         self.army[mine & self.city] += 1
 
+    def _apply_move(self, p, action):
+        n = self.size
+        d = action % N_DIRS
+        idx = action // N_DIRS
+        r, c = idx // n, idx % n
+        dr, dc = DIRS[d]
+        rr, cc = r + dr, c + dc
+        m = self.army[r, c] // 2
+        self.army[r, c] -= m
+        to = self.owner[rr, cc]
+        if to == EMPTY or to == p:
+            self.owner[rr, cc] = p
+            self.army[rr, cc] += m
+        else:
+            de = self.army[rr, cc]
+            if m > de:
+                self.owner[rr, cc] = p
+                self.army[rr, cc] = m - de
+                if self.general[rr, cc]:
+                    self.done = True
+                    self.winner = p
+            else:
+                self.army[rr, cc] = de - m
+
     def get_state(self):
         return {"owner": self.owner.copy(), "army": self.army.copy(),
                 "city": self.city.copy(), "general": self.general.copy(),

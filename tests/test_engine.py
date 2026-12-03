@@ -65,3 +65,56 @@ def test_production_ignores_other_player():
     env.army[2, 2] = 9
     env._produce(P1)
     assert env.army[2, 2] == 9
+
+
+RIGHT = DIRS.index((0, 1))
+
+
+def test_move_halves_and_leaves_behind():
+    env = blank_env()
+    env.owner[1, 1] = P1
+    env.army[1, 1] = 7
+    env._apply_move(P1, action(env, 1, 1, RIGHT))
+    assert env.owner[1, 2] == P1 and env.army[1, 2] == 3  # floor(7/2)
+    assert env.army[1, 1] == 4                              # 7 - 3
+
+
+def test_move_onto_own_tile_stacks():
+    env = blank_env()
+    env.owner[1, 1] = P1
+    env.army[1, 1] = 6
+    env.owner[1, 2] = P1
+    env.army[1, 2] = 2
+    env._apply_move(P1, action(env, 1, 1, RIGHT))
+    assert env.army[1, 2] == 5
+
+
+def test_capture_when_stronger():
+    env = blank_env()
+    env.owner[1, 1] = P1
+    env.army[1, 1] = 10
+    env.owner[1, 2] = P2
+    env.army[1, 2] = 4
+    env._apply_move(P1, action(env, 1, 1, RIGHT))
+    assert env.owner[1, 2] == P1 and env.army[1, 2] == 1  # 5 - 4
+
+
+def test_attack_fails_when_weaker_or_equal():
+    env = blank_env()
+    env.owner[1, 1] = P1
+    env.army[1, 1] = 6
+    env.owner[1, 2] = P2
+    env.army[1, 2] = 5
+    env._apply_move(P1, action(env, 1, 1, RIGHT))
+    assert env.owner[1, 2] == P2 and env.army[1, 2] == 2  # 5 - 3
+
+
+def test_win_on_general_capture():
+    env = blank_env()
+    env.owner[1, 1] = P1
+    env.army[1, 1] = 10
+    env.owner[1, 2] = P2
+    env.army[1, 2] = 1
+    env.general[1, 2] = True
+    env._apply_move(P1, action(env, 1, 1, RIGHT))
+    assert env.done and env.winner == P1
