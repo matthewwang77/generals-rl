@@ -98,8 +98,18 @@ def train_loop(..., load=None):
     ...
 ```
 
-## 备选：用 GitHub 同步（适合长期迭代）
+## 备选：用 GitHub 同步（仓库已建好，推荐）
 
-1. 本地 `git init` 后推到 GitHub（`git remote add origin <url> && git push`）。
-2. Colab 里 `!git clone <url>` 替代 Cell 1 的上传。
-3. 好处：改代码后重新 clone 即可，不用反复传 zip。
+仓库已在 GitHub：`https://github.com/matthewwang77/generals-rl`（私有）。
+
+Colab 里克隆（私有仓库需要登录 GitHub，或用 token）：
+
+```python
+# 方法 A：gh CLI 登录后 clone（Colab 里有 gh 的话）
+# !gh auth login && !gh repo clone matthewwang77/generals-rl
+
+# 方法 B：用 Personal Access Token
+!git clone https://<你的用户名>:<PAT>@github.com/matthewwang77/generals-rl.git
+```
+
+好处：改代码后 `git pull` 即可，不用反复传 zip。没有 GitHub token 的话，继续用上面 Cell 1 的 zip 上传方式即可。
