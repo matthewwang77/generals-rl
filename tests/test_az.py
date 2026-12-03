@@ -2,6 +2,7 @@ import numpy as np
 import torch
 from generals.az import AZNet, MCTS
 from generals.engine import Env, P1
+from generals import az
 
 
 def test_aznet_forward_shapes():
@@ -28,3 +29,16 @@ def test_mcts_returns_valid_policy():
     for a in range(400):
         if a not in legal:
             assert probs[a] == 0.0
+
+
+def test_self_play_and_train():
+    net = AZNet(size=10)
+    env_factory = lambda: Env(size=10, seed=0, max_turns=25)
+    examples = az.self_play(net, env_factory, n_games=1, n_sims=3, size=10)
+    assert len(examples) > 0
+    for ch, p, z in examples:
+        assert ch.shape == (7, 10, 10)
+        assert p.shape == (400,)
+        assert z in (-1.0, 0.0, 1.0)
+    net2, losses = az.train_az(net, examples, epochs=2, batch_size=32)
+    assert losses[-1] < losses[0]  # training reduces loss

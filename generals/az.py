@@ -122,3 +122,65 @@ class MCTS:
             node.W += value
             value = -value
             node = node.parent
+
+
+def sample_action(probs, temp=1.0):
+    if temp == 0:
+        return int(np.argmax(probs))
+    p = np.asarray(probs, dtype=np.float64) ** (1.0 / temp)
+    p = p / p.sum()
+    return int(np.random.choice(len(p), p=p))
+
+
+def self_play(net, env_factory, n_games=10, n_sims=25, temp=1.0, size=10):
+    """自对弈：当前网络（经 MCTS）自己和自己下，返回 (状态, MCTS 策略, 胜负 z)。"""
+    mcts = MCTS(net, n_sims=n_sims, size=size)
+    examples = []
+    for g in range(n_games):
+        env = env_factory()
+        states = []
+        while not env.done:
+            player = env.current_player()
+            probs = mcts.search(env)
+            if probs is None:
+                env.step_one(None)
+                continue
+            action = sample_action(probs, temp)
+            states.append((env.to_channels(player), probs, player))
+            env.step_one(action)
+        winner = env.winner
+        for ch, p, player in states:
+            z = 0.0 if winner is None else (1.0 if winner == player else -1.0)
+            examples.append((ch, p, z))
+    return examples
+
+
+def train_az(net, examples, epochs=5, batch_size=256, lr=1e-3, device=None):
+    """AlphaZero 训练：交叉熵(策略) + MSE(价值)。"""
+    from .bc import _device
+    device = device or _device()
+    net = net.to(device)
+    opt = torch.optim.Adam(net.parameters(), lr=lr)
+    X = np.stack([e[0] for e in examples]).astype(np.float32)
+    P = np.stack([e[1] for e in examples]).astype(np.float32)
+    Z = np.array([e[2] for e in examples], dtype=np.float32)
+    ds = torch.utils.data.TensorDataset(torch.from_numpy(X), torch.from_numpy(P), torch.from_numpy(Z))
+    dl = torch.utils.data.DataLoader(ds, batch_size=batch_size, shuffle=True)
+    losses = []
+    for ep in range(epochs):
+        tot, n = 0.0, 0
+        for xb, pb, zb in dl:
+            xb, pb, zb = xb.to(device), pb.to(device), zb.to(device)
+            logits, value = net(xb)
+            policy_loss = -torch.sum(pb * torch.log_softmax(logits, dim=-1), dim=-1).mean()
+            value_loss = torch.mean((value - zb) ** 2)
+            loss = policy_loss + value_loss
+            opt.zero_grad()
+            loss.backward()
+            opt.step()
+            tot += loss.item() * len(xb)
+            n += len(xb)
+        losses.append(tot / n)
+        print(f"  epoch {ep} loss {tot / n:.4f}")
+    return net.to("cpu"), losses
+
