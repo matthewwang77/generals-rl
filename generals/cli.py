@@ -54,6 +54,25 @@ def cmd_dagger(args):
     print(f"saved model to {args.out}")
 
 
+def cmd_az_train(args):
+    from . import az
+    env_factory = lambda: Env(size=args.size, seed=args.seed, max_turns=args.max_turns)
+    az.train_loop(env_factory, n_iters=args.iters, n_games=args.games,
+                  n_sims=args.sims, epochs=args.epochs, size=args.size,
+                  out=args.out, eval_games=args.eval_games)
+
+
+def cmd_az_eval(args):
+    from . import az
+    net = az.AZNet(size=args.size)
+    net.load_state_dict(torch.load(args.model, map_location="cpu"))
+    env_factory = lambda: Env(size=args.size, seed=args.seed, max_turns=args.max_turns)
+    rate = az.evaluate_az(net, lambda: _bot(args.opponent, args.seed + 1),
+                          env_factory, n_games=args.games, n_sims=args.sims,
+                          size=args.size)
+    print(f"AZ win rate vs {args.opponent}: {rate:.2f}")
+
+
 def main():
     ap = argparse.ArgumentParser()
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -101,6 +120,28 @@ def main():
     p.add_argument("--seed", type=int, default=0)
     p.add_argument("--out", default="model.pt")
     p.set_defaults(func=cmd_dagger)
+
+    p = sub.add_parser("az_train")
+    p.add_argument("--size", type=int, default=10)
+    p.add_argument("--seed", type=int, default=0)
+    p.add_argument("--iters", type=int, default=10)
+    p.add_argument("--games", type=int, default=20)
+    p.add_argument("--sims", type=int, default=25)
+    p.add_argument("--epochs", type=int, default=5)
+    p.add_argument("--eval-games", type=int, default=10)
+    p.add_argument("--max-turns", type=int, default=200)
+    p.add_argument("--out", default="az_model.pt")
+    p.set_defaults(func=cmd_az_train)
+
+    p = sub.add_parser("az_eval")
+    p.add_argument("--model", required=True)
+    p.add_argument("--size", type=int, default=10)
+    p.add_argument("--seed", type=int, default=0)
+    p.add_argument("--opponent", default="baseline")
+    p.add_argument("--games", type=int, default=20)
+    p.add_argument("--sims", type=int, default=50)
+    p.add_argument("--max-turns", type=int, default=200)
+    p.set_defaults(func=cmd_az_eval)
 
     args = ap.parse_args()
     args.func(args)

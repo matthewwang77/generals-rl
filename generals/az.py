@@ -184,3 +184,57 @@ def train_az(net, examples, epochs=5, batch_size=256, lr=1e-3, device=None):
         print(f"  epoch {ep} loss {tot / n:.4f}")
     return net.to("cpu"), losses
 
+
+class AZAgent:
+    """用 MCTS + 网络下棋的智能体（act 接口，可接入 play_game / 评估）。"""
+
+    def __init__(self, net, n_sims=50, temp=0, size=10):
+        self.net = net
+        self.net.eval()
+        self.mcts = MCTS(net, n_sims=n_sims, size=size)
+        self.temp = temp
+        self.size = size
+
+    def act(self, env, player):
+        probs = self.mcts.search(env)
+        if probs is None:
+            return None
+        return sample_action(probs, self.temp)
+
+
+def evaluate_az(net, opponent_factory, env_factory, n_games=20, n_sims=50, size=10):
+    """AZ 智能体（P1）vs 对手（P2），返回 AZ 的胜率。"""
+    from .engine import P1
+
+    agent = AZAgent(net, n_sims=n_sims, temp=0, size=size)
+    wins = 0
+    for g in range(n_games):
+        env = env_factory()
+        opp = opponent_factory()
+        while not env.done:
+            player = env.current_player()
+            a = agent.act(env, player) if player == P1 else opp.act(env, player)
+            env.step_one(a)
+        if env.winner == P1:
+            wins += 1
+    return wins / n_games
+
+
+def train_loop(env_factory, n_iters=10, n_games=20, n_sims=25, epochs=5,
+               size=10, out="az_model.pt", eval_games=10):
+    """AlphaZero 训练主循环：自对弈 -> 训练 -> 评估（vs 基线 bot）。"""
+    from .bots import BaselineBot
+
+    net = AZNet(size=size)
+    for it in range(n_iters):
+        print(f"=== iteration {it} ===")
+        examples = self_play(net, env_factory, n_games=n_games, n_sims=n_sims, size=size)
+        print(f"  {len(examples)} examples")
+        net, losses = train_az(net, examples, epochs=epochs)
+        rate = evaluate_az(net, lambda: BaselineBot(seed=it), env_factory,
+                           n_games=eval_games, n_sims=n_sims, size=size)
+        print(f"  win rate vs baseline: {rate:.2f}")
+        torch.save(net.state_dict(), out)
+    return net
+
+
