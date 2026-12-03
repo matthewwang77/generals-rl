@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Generals 回放</title>
+<style>
+  body { font-family: system-ui, sans-serif; background: #111; color: #eee; margin: 16px; }
+  #board { display: grid; gap: 1px; background: #222; margin: 12px 0; }
+  .cell { width: 40px; height: 40px; display: flex; align-items: center;
+          justify-content: center; font-size: 12px; font-weight: bold; position: relative; }
+  .mtn { background: #444; }
+  .p1 { background: #c0392b; }
+  .p2 { background: #2980b9; }
+  .neutral { background: #1c1c1c; }
+  .city::after { content: "▣"; position: absolute; top: 0; right: 2px; font-size: 10px; color: #f1c40f; }
+  .general::before { content: "♛"; position: absolute; top: -2px; left: 2px; color: #f1c40f; }
+  button { margin-right: 8px; padding: 6px 12px; }
+</style>
+</head>
+<body>
+<h1>Generals 回放器</h1>
+<input type="file" id="file" accept=".jsonl">
+<button id="prev">◀ 上一步</button>
+<button id="next">下一步 ▶</button>
+<button id="play">▶ 播放</button>
+<span id="info"></span>
+<div id="board"></div>
+<script>
+let frames = [], idx = 0, timer = null;
+const board = document.getElementById("board");
+const info = document.getElementById("info");
+
+function render(i) {
+  const f = frames[i];
+  const n = f.army.length;
+  board.style.gridTemplateColumns = `repeat(${n}, 40px)`;
+  board.innerHTML = "";
+  for (let r = 0; r < n; r++) for (let c = 0; c < n; c++) {
+    const d = document.createElement("div");
+    const o = f.owner[r][c], a = f.army[r][c];
+    d.className = "cell " + (o === -1 ? "mtn" : o === 1 ? "p1" : o === 2 ? "p2" : "neutral");
+    if (f.city[r][c]) d.classList.add("city");
+    if (f.general[r][c]) d.classList.add("general");
+    d.textContent = a || "";
+    board.appendChild(d);
+  }
+  info.textContent = `第 ${f.turn} 回合 · ${f.player === 1 ? "红方" : "蓝方"} 行动 · ${i + 1}/${frames.length}`;
+}
+
+document.getElementById("file").addEventListener("change", e => {
+  const file = e.target.files[0];
+  const reader = new FileReader();
+  reader.onload = () => {
+    frames = reader.result.trim().split("\n").filter(Boolean).map(JSON.parse);
+    idx = 0; render(idx);
+  };
+  reader.readAsText(file);
+});
+
+document.getElementById("prev").onclick = () => { if (idx > 0) render(--idx); };
+document.getElementById("next").onclick = () => { if (idx < frames.length - 1) render(++idx); };
+document.getElementById("play").onclick = () => {
+  if (timer) { clearInterval(timer); timer = null; return; }
+  timer = setInterval(() => {
+    if (idx < frames.length - 1) render(++idx);
+    else clearInterval(timer), timer = null;
+  }, 200);
+};
+</script>
+</body>
+</html>
