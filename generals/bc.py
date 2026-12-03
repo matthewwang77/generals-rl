@@ -48,7 +48,7 @@ class PolicyNet(nn.Module):
         super().__init__()
         self.n_actions = n_actions(size)
         self.net = nn.Sequential(
-            nn.Conv2d(6, 32, 3, padding=1), nn.ReLU(),
+            nn.Conv2d(7, 32, 3, padding=1), nn.ReLU(),
             nn.Conv2d(32, 64, 3, padding=1), nn.ReLU(),
             nn.Conv2d(64, 64, 3, padding=1), nn.ReLU(),
             nn.Flatten(),

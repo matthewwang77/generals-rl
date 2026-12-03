@@ -24,7 +24,8 @@ class BaselineBot:
         acts = env.legal_actions(player)
         if not acts:
             return None
-        self._track_general(env, player)
+        vis = env.visible_mask(player)
+        self._track_general(env, player, vis)
         enemy = P1 if player == P2 else P2
 
         # 1. 能一步吃将军就吃
@@ -43,7 +44,7 @@ class BaselineBot:
             return a
 
         # 4. 扩张：占够 25 地之前，进军目标是「最近的空地」（连跳占地），而不是城堡
-        cheap_empty = np.argwhere((env.owner == EMPTY) & (env.army == 0))
+        cheap_empty = np.argwhere((env.owner == EMPTY) & (env.army == 0) & vis)
         my_land = int((env.owner == player).sum())
         if len(cheap_empty) > 0 and my_land < 25:
             target = self._nearest(env, player, cheap_empty)
@@ -52,15 +53,15 @@ class BaselineBot:
                 return a
 
         # 5. 朝目标进军：兵力不够时目标是最近的城堡，够强则目标改为敌方将军
-        target = self._objective(env, player, enemy)
+        target = self._objective(env, player, enemy, vis)
         a = self._march(env, player, enemy, acts, target)
         if a is not None:
             return a
         return acts[0]
 
-    def _track_general(self, env, player):
+    def _track_general(self, env, player, vis):
         enemy = P1 if player == P2 else P2
-        idxs = np.argwhere(env.general & (env.owner == enemy))
+        idxs = np.argwhere(env.general & (env.owner == enemy) & vis)
         if len(idxs):
             self.enemy_general = (int(idxs[0][0]), int(idxs[0][1]))
 
@@ -106,14 +107,14 @@ class BaselineBot:
                         best, best_score = a, score
         return best
 
-    def _objective(self, env, player, enemy):
+    def _objective(self, env, player, enemy, vis):
         my_army = int(env.army[env.owner == player].sum())
         enemy_army = int(env.army[env.owner == enemy].sum())
-        castles = np.argwhere(env.city & (env.owner == EMPTY))
+        castles = np.argwhere(env.city & (env.owner == EMPTY) & vis)
         # still castles to take, and no decisive lead -> grow economy first
         if len(castles) and my_army < enemy_army + 60:
             return self._nearest(env, player, castles)
-        idxs = np.argwhere(env.general & (env.owner == enemy))
+        idxs = np.argwhere(env.general & (env.owner == enemy) & vis)
         return (int(idxs[0][0]), int(idxs[0][1])) if len(idxs) else None
 
     def _nearest(self, env, player, candidates):

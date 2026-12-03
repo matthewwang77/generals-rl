@@ -144,16 +144,39 @@ class Env:
             return 1.0 if self.winner == p else -1.0
         return 0.0
 
+    def visible_mask(self, player):
+        """Each owned tile gives vision of itself + 4 neighbors (1-tile radius)."""
+        n = self.size
+        vis = np.zeros((n, n), dtype=bool)
+        for r, c in np.argwhere(self.owner == player):
+            vis[r, c] = True
+            for dr, dc in DIRS:
+                rr, cc = r + dr, c + dc
+                if 0 <= rr < n and 0 <= cc < n:
+                    vis[rr, cc] = True
+        return vis
+
+    def leaderboard(self):
+        return [
+            {"name": "红", "color": "red",
+             "army": int(self.army[self.owner == P1].sum()),
+             "land": int((self.owner == P1).sum())},
+            {"name": "蓝", "color": "blue",
+             "army": int(self.army[self.owner == P2].sum()),
+             "land": int((self.owner == P2).sum())},
+        ]
+
     def to_channels(self, player):
         n = self.size
-        mine = (self.owner == player).astype(np.float32)
-        enemy = ((self.owner == P1) | (self.owner == P2)) & (self.owner != player)
+        vis = self.visible_mask(player).astype(np.float32)
+        mine = ((self.owner == player) & (vis > 0)).astype(np.float32)
+        enemy = ((self.owner == P1) | (self.owner == P2)) & (self.owner != player) & (vis > 0)
         enemy = enemy.astype(np.float32)
-        army = (self.army / 50.0).astype(np.float32)
-        city = self.city.astype(np.float32)
-        general = self.general.astype(np.float32)
-        mountain = (self.owner == MOUNTAIN).astype(np.float32)
-        return np.stack([mine, enemy, army, city, general, mountain], axis=0)
+        army = (self.army / 50.0 * vis).astype(np.float32)
+        city = (self.city & (vis > 0)).astype(np.float32)
+        general = (self.general & (vis > 0)).astype(np.float32)
+        mountain = ((self.owner == MOUNTAIN) & (vis > 0)).astype(np.float32)
+        return np.stack([mine, enemy, army, city, general, mountain, vis], axis=0)
 
     def clone(self):
         import copy

@@ -99,6 +99,31 @@ def test_neutral_city_does_not_produce():
     assert env.army[3, 3] == 45
 
 
+# --- fog of war & leaderboard ---
+def test_visible_mask_one_tile_radius():
+    env = blank_env()
+    env.owner[1, 1] = P1
+    env.army[1, 1] = 5
+    vis = env.visible_mask(P1)
+    assert vis[1, 1]
+    assert vis[0, 1] and vis[2, 1] and vis[1, 0] and vis[1, 2]
+    assert not vis[3, 3]
+    assert not vis[0, 0]
+
+
+def test_leaderboard_counts():
+    env = blank_env()
+    env.owner[1, 1] = P1
+    env.army[1, 1] = 5
+    env.owner[2, 2] = P1
+    env.army[2, 2] = 3
+    env.owner[3, 3] = P2
+    env.army[3, 3] = 10
+    lb = env.leaderboard()
+    assert lb[0]["land"] == 2 and lb[0]["army"] == 8
+    assert lb[1]["land"] == 1 and lb[1]["army"] == 10
+
+
 # --- movement ---
 def test_move_moves_all_but_one():
     env = blank_env()

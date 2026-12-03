@@ -12,7 +12,7 @@ def test_dataset_shapes():
         lambda: RandomBot(seed=1),
         games=2, max_steps=200,
     )
-    assert X.ndim == 4 and X.shape[1:] == (6, 10, 10)
+    assert X.ndim == 4 and X.shape[1:] == (7, 10, 10)
     assert y.shape == (X.shape[0],)
     assert X.shape[0] > 0
     assert y.min() >= 0 and y.max() < bc.n_actions(10)
@@ -20,7 +20,7 @@ def test_dataset_shapes():
 
 def test_policy_net_forward_shape():
     model = bc.PolicyNet(size=10)
-    x = torch.zeros(2, 6, 10, 10)
+    x = torch.zeros(2, 7, 10, 10)
     out = model(x)
     assert out.shape == (2, bc.n_actions(10))
 
