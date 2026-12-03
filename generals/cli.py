@@ -1,0 +1,86 @@
+import argparse
+import torch
+from .engine import Env
+from .bots import RandomBot, BaselineBot
+from .replay import ReplayWriter
+from .play import play_game
+from . import bc
+
+
+def _bot(name, seed):
+    return {"random": RandomBot, "baseline": BaselineBot}[name](seed=seed)
+
+
+def cmd_play(args):
+    env = Env(size=args.size, seed=args.seed)
+    w = ReplayWriter(args.replay)
+    winner = play_game(env, _bot(args.p1, args.seed), _bot(args.p2, args.seed + 1),
+                       writer=w, max_steps=args.max_steps)
+    w.close()
+    print(f"winner={winner} turns={env.turn} replay={args.replay}")
+
+
+def cmd_gen_dataset(args):
+    X, y = bc.generate_dataset(
+        lambda: Env(size=args.size, seed=args.seed),
+        lambda: _bot(args.bot, args.seed),
+        games=args.games, path=args.out, max_steps=args.max_steps,
+    )
+    print(f"saved {X.shape[0]} samples to {args.out}")
+
+
+def cmd_train(args):
+    bc.train(args.data, epochs=args.epochs, out=args.out)
+    print(f"saved model to {args.out}")
+
+
+def cmd_eval(args):
+    model = bc.PolicyNet(size=args.size)
+    model.load_state_dict(torch.load(args.model, map_location="cpu"))
+    rate = bc.evaluate(model, games=args.games, opponent=args.opponent,
+                       size=args.size, seed=args.seed)
+    print(f"win rate vs {args.opponent}: {rate:.2f}")
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    sub = ap.add_subparsers(dest="cmd", required=True)
+
+    p = sub.add_parser("play")
+    p.add_argument("--size", type=int, default=10)
+    p.add_argument("--seed", type=int, default=0)
+    p.add_argument("--p1", default="baseline")
+    p.add_argument("--p2", default="random")
+    p.add_argument("--replay", default="out.jsonl")
+    p.add_argument("--max-steps", type=int, default=None)
+    p.set_defaults(func=cmd_play)
+
+    p = sub.add_parser("gen_dataset")
+    p.add_argument("--size", type=int, default=10)
+    p.add_argument("--seed", type=int, default=0)
+    p.add_argument("--bot", default="baseline")
+    p.add_argument("--games", type=int, default=200)
+    p.add_argument("--out", default="data.npz")
+    p.add_argument("--max-steps", type=int, default=2000)
+    p.set_defaults(func=cmd_gen_dataset)
+
+    p = sub.add_parser("train")
+    p.add_argument("--data", default="data.npz")
+    p.add_argument("--epochs", type=int, default=10)
+    p.add_argument("--out", default="model.pt")
+    p.set_defaults(func=cmd_train)
+
+    p = sub.add_parser("eval")
+    p.add_argument("--model", required=True)
+    p.add_argument("--size", type=int, default=10)
+    p.add_argument("--opponent", default="random")
+    p.add_argument("--games", type=int, default=50)
+    p.add_argument("--seed", type=int, default=0)
+    p.set_defaults(func=cmd_eval)
+
+    args = ap.parse_args()
+    args.func(args)
+
+
+if __name__ == "__main__":
+    main()
