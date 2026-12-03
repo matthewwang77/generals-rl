@@ -95,6 +95,53 @@ class Env:
             else:
                 self.army[rr, cc] = de - m
 
+    def current_player(self):
+        return P1 if self.turn % 2 == 0 else P2
+
+    def legal_actions(self):
+        if self.done:
+            return []
+        p = self.current_player()
+        n = self.size
+        acts = []
+        srcs = np.argwhere((self.owner == p) & (self.army >= 2))
+        for r, c in srcs:
+            base = (int(r) * n + int(c)) * N_DIRS
+            for d, (dr, dc) in enumerate(DIRS):
+                rr, cc = int(r) + dr, int(c) + dc
+                if 0 <= rr < n and 0 <= cc < n and self.owner[rr, cc] != MOUNTAIN:
+                    acts.append(base + d)
+        return acts
+
+    def step(self, action):
+        assert not self.done
+        p = self.current_player()
+        self._produce(p)
+        if action is not None:
+            self._apply_move(p, action)
+        self.turn += 1
+        return self.get_state(), self._reward(p), self.done
+
+    def _reward(self, p):
+        if self.done:
+            return 1.0 if self.winner == p else -1.0
+        return 0.0
+
+    def to_channels(self, player):
+        n = self.size
+        mine = (self.owner == player).astype(np.float32)
+        enemy = ((self.owner == P1) | (self.owner == P2)) & (self.owner != player)
+        enemy = enemy.astype(np.float32)
+        army = (self.army / 20.0).astype(np.float32)
+        city = self.city.astype(np.float32)
+        general = self.general.astype(np.float32)
+        mountain = (self.owner == MOUNTAIN).astype(np.float32)
+        return np.stack([mine, enemy, army, city, general, mountain], axis=0)
+
+    def clone(self):
+        import copy
+        return copy.deepcopy(self)
+
     def get_state(self):
         return {"owner": self.owner.copy(), "army": self.army.copy(),
                 "city": self.city.copy(), "general": self.general.copy(),

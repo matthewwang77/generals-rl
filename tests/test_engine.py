@@ -118,3 +118,80 @@ def test_win_on_general_capture():
     env.general[1, 2] = True
     env._apply_move(P1, action(env, 1, 1, RIGHT))
     assert env.done and env.winner == P1
+
+
+def test_legal_actions_exclude_mountain():
+    env = blank_env()
+    env.owner[1, 1] = P1
+    env.army[1, 1] = 5
+    env.owner[1, 2] = MOUNTAIN
+    assert action(env, 1, 1, RIGHT) not in env.legal_actions()
+
+
+def test_legal_actions_require_two_army():
+    env = blank_env()
+    env.owner[1, 1] = P1
+    env.army[1, 1] = 1
+    assert env.legal_actions() == []
+
+
+def test_current_player_alternates():
+    env = blank_env()
+    assert env.current_player() == P1
+    env.turn = 1
+    assert env.current_player() == P2
+
+
+def test_step_produces_then_moves():
+    env = blank_env()
+    env.owner[1, 1] = P1
+    env.army[1, 1] = 3
+    env.general[1, 1] = True
+    env.owner[3, 3] = P2
+    env.army[3, 3] = 1
+    env.general[3, 3] = True
+    # move right from (1,1); after produce army is 4, so 2 move
+    env.step(action(env, 1, 1, RIGHT))
+    assert env.army[1, 2] == 2
+    assert env.turn == 1
+
+
+def test_to_channels_shape_and_values():
+    env = blank_env()
+    env.owner[1, 1] = P1
+    env.army[1, 1] = 5
+    ch = env.to_channels(P1)
+    assert ch.shape == (6, env.size, env.size)
+    assert ch[0, 1, 1] == 1.0  # my territory
+    assert ch[2, 1, 1] == 0.25  # army / 20
+
+
+def _random_act(env):
+    acts = env.legal_actions()
+    if not acts:
+        return None
+    return int(env.rng.choice(acts))
+
+
+def test_determinism_same_seed():
+    def play(seed):
+        env = Env(size=10, seed=seed)
+        seen = []
+        while not env.done and env.turn < 500:
+            env.step(_random_act(env))
+            seen.append((env.turn, int(env.army.sum()), env.winner))
+        return seen
+
+    assert play(7) == play(7)
+
+
+def test_random_play_invariants():
+    for seed in range(20):
+        env = Env(size=10, seed=seed)
+        steps = 0
+        while not env.done and steps < 2000:
+            env.step(_random_act(env))
+            steps += 1
+            assert (env.army >= 0).all()
+        assert env.done
+        assert env.winner in (P1, P2)
