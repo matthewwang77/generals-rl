@@ -24,7 +24,7 @@ class Env:
         self.city = np.zeros((n, n), dtype=bool)
         self.general = np.zeros((n, n), dtype=bool)
         self.turn = 0
-        self.sub_turn = 0
+        self.move_seq = 0
         self.done = False
         self.winner = None
         self._gen_map()
@@ -94,24 +94,29 @@ class Env:
                     acts.append(base + d)
         return acts
 
-    def step(self, a1, a2):
-        """One move-round: P1 moves, then P2 moves.
+    def current_player(self):
+        return P1 if self.move_seq % 2 == 0 else P2
 
-        A turn = global production (at the start) + MOVES_PER_TURN move-rounds.
-        """
+    def step_one(self, action):
+        """Apply the current player's single move (for MCTS tree traversal)."""
         assert not self.done
-        if self.sub_turn == 0:
+        if self.move_seq == 0:
             self._produce()
-        if a1 is not None:
-            self._apply_move(P1, a1)
-        if not self.done and a2 is not None:
-            self._apply_move(P2, a2)
-        self.sub_turn += 1
-        if self.sub_turn >= MOVES_PER_TURN:
-            self.sub_turn = 0
+        p = self.current_player()
+        if action is not None:
+            self._apply_move(p, action)
+        self.move_seq = (self.move_seq + 1) % (2 * MOVES_PER_TURN)
+        if self.move_seq == 0:
             self.turn += 1
             if self.max_turns is not None and self.turn >= self.max_turns:
                 self.done = True      # 回合上限：和棋（winner 保持 None）
+        return self.get_state(), self.done
+
+    def step(self, a1, a2):
+        """One move-round: P1 moves, then P2 moves (a turn = 2 move-rounds)."""
+        self.step_one(a1)
+        if not self.done:
+            self.step_one(a2)
         return self.get_state(), self.done
 
     def _apply_move(self, p, action):

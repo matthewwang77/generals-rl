@@ -1,5 +1,7 @@
+import numpy as np
 import torch
-from generals.az import AZNet
+from generals.az import AZNet, MCTS
+from generals.engine import Env, P1
 
 
 def test_aznet_forward_shapes():
@@ -9,3 +11,20 @@ def test_aznet_forward_shapes():
     assert policy.shape == (2, 400)
     assert value.shape == (2,)
     assert (value >= -1).all() and (value <= 1).all()
+
+
+def test_mcts_returns_valid_policy():
+    net = AZNet(size=10)
+    mcts = MCTS(net, n_sims=10, size=10)
+    env = Env(size=10, seed=0)
+    env.owner[1, 1] = P1
+    env.army[1, 1] = 10
+    env.general[1, 1] = True
+    env.move_seq = 0
+    probs = mcts.search(env)
+    assert probs is not None
+    assert abs(probs.sum() - 1.0) < 1e-5
+    legal = set(env.legal_actions(P1))
+    for a in range(400):
+        if a not in legal:
+            assert probs[a] == 0.0

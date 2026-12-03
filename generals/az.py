@@ -1,5 +1,8 @@
+import math
+import numpy as np
 import torch
 import torch.nn as nn
+from .engine import N_DIRS
 from .bc import n_actions
 
 
@@ -24,3 +27,98 @@ class AZNet(nn.Module):
         policy = self.policy_head(h)
         value = torch.tanh(self.value_head(h)).squeeze(-1)
         return policy, value
+
+
+class MCTSNode:
+    __slots__ = ('env', 'player', 'action', 'parent', 'N', 'W', 'P', 'children', 'is_terminal')
+
+    def __init__(self, env, player, action, parent):
+        self.env = env
+        self.player = player
+        self.action = action
+        self.parent = parent
+        self.N = 0
+        self.W = 0.0
+        self.P = None
+        self.children = {}
+        self.is_terminal = env.done
+
+
+class MCTS:
+    """AlphaZero 蒙特卡洛树搜索：用网络指导搜索，返回改进后的策略分布。"""
+
+    def __init__(self, net, n_sims=50, c_puct=1.0, size=10):
+        self.net = net
+        self.n_sims = n_sims
+        self.c_puct = c_puct
+        self.size = size
+
+    def search(self, env):
+        """从 env 出发做 n_sims 次模拟，返回 400 维的策略分布（按访问次数）。"""
+        root_player = env.current_player()
+        acts = env.legal_actions(root_player)
+        if not acts:
+            return None
+        root = MCTSNode(env.clone(), root_player, None, None)
+        for _ in range(self.n_sims):
+            node = root
+            while not node.is_terminal and node.P is not None:
+                node = self._select(node)
+            value = self._expand(node)
+            self._backup(node, value)
+        probs = np.zeros(self.size * self.size * N_DIRS, dtype=np.float32)
+        total = sum(c.N for c in root.children.values())
+        if total > 0:
+            for a in acts:
+                if a in root.children:
+                    probs[a] = root.children[a].N / total
+        return probs
+
+    def _select(self, node):
+        acts = node.env.legal_actions(node.player)
+        sqrtN = math.sqrt(node.N + 1e-8)
+        best_a, best_u = None, -1e9
+        for a in acts:
+            p = node.P[a]
+            if a in node.children:
+                child = node.children[a]
+                q = child.W / child.N if child.N > 0 else 0.0
+                u = q + self.c_puct * p * sqrtN / (1 + child.N)
+            else:
+                u = self.c_puct * p * sqrtN
+            if u > best_u:
+                best_u, best_a = u, a
+        if best_a is None:
+            return node
+        if best_a not in node.children:
+            child_env = node.env.clone()
+            child_env.step_one(best_a)
+            node.children[best_a] = MCTSNode(child_env, child_env.current_player(), best_a, node)
+        return node.children[best_a]
+
+    def _expand(self, node):
+        if node.is_terminal:
+            if node.env.winner is None:
+                return 0.0  # draw
+            return 1.0 if node.env.winner == node.player else -1.0
+        acts = node.env.legal_actions(node.player)
+        x = torch.from_numpy(node.env.to_channels(node.player)).unsqueeze(0)
+        with torch.no_grad():
+            logits, value = self.net(x)
+        if not acts:
+            node.P = np.zeros(self.size * self.size * N_DIRS, dtype=np.float32)
+            node.is_terminal = True  # 无合法着法：停止展开该分支
+            return value.item()
+        probs = torch.softmax(logits[0], dim=0).numpy()
+        masked = np.zeros_like(probs)
+        masked[acts] = probs[acts]
+        s = masked.sum()
+        node.P = masked / s if s > 0 else np.full_like(masked, 1.0 / len(acts))
+        return value.item()
+
+    def _backup(self, node, value):
+        while node is not None:
+            node.N += 1
+            node.W += value
+            value = -value
+            node = node.parent

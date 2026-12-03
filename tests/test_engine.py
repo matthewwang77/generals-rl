@@ -214,8 +214,8 @@ def test_step_both_players_move():
     env.army[3, 3] = 10
     env.general[3, 3] = True
     env.step(action(env, 1, 1, RIGHT), action(env, 3, 3, LEFT))
-    # one move-round: both players moved, but a turn (2 move-rounds) isn't done yet
-    assert env.sub_turn == 1
+    # one move-round (P1 then P2) done; next to move is P1 again
+    assert env.current_player() == P1
     assert env.owner[1, 2] == P1
     assert env.owner[3, 2] == P2
     env.step(action(env, 1, 2, RIGHT), action(env, 3, 2, LEFT))
