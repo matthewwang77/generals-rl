@@ -51,14 +51,22 @@ class BaselineBot:
             if a is not None:
                 return a
 
-        # 5. 扩张：等一波兵 -> 连跳探索直到兵力耗尽
+        # 5. 扩张：等一波兵 -> 沿对角线（朝敌方国王塔）连跳探索
         cheap_empty = np.argwhere((env.owner == EMPTY) & (env.army == 0) & vis)
         my_land = int((env.owner == player).sum())
         if len(cheap_empty) > 0 and my_land < 25:
             biggest = int(env.army[env.owner == player].max())
             if biggest < WAVE_THRESHOLD:
                 return None  # 等待攒一波兵，再连跳探索
-            target = self._closest(env, player, cheap_empty, furthest=True)
+            # 目标：离敌方国王塔（对角）最近的空地，沿对角线探索
+            n = env.size
+            er, ec = (n - 2, n - 2) if player == P1 else (1, 1)
+            target, bestd = None, 1e9
+            for cand in cheap_empty:
+                r, c = int(cand[0]), int(cand[1])
+                d = abs(r - er) + abs(c - ec)
+                if d < bestd:
+                    bestd, target = d, (r, c)
             a = self._march(env, player, enemy, acts, target)
             if a is not None:
                 return a
