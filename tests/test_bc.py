@@ -1,6 +1,6 @@
 import numpy as np
 import torch
-from generals.engine import Env, P1, P2, EMPTY, DIRS, N_DIRS, N_MOVES
+from generals.engine import Env, P1, P2, EMPTY, DIRS, N_DIRS
 from generals.bots import BaselineBot, RandomBot
 from generals import bc
 
@@ -61,10 +61,8 @@ def test_policy_agent_captures_free_general():
     env.winner = None
     a = agent.act(env, P1)
     assert a is not None
-    mt = a % N_MOVES
-    idx = a // N_MOVES
-    d = idx % N_DIRS
-    src = idx // N_DIRS
+    d = a % N_DIRS
+    src = a // N_DIRS
     r, c = src // 10, src % 10
     rr, cc = r + DIRS[d][0], c + DIRS[d][1]
     assert (r, c) == (1, 1) and (rr, cc) == (1, 2)

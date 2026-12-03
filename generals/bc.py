@@ -1,7 +1,7 @@
 import numpy as np
 import torch
 import torch.nn as nn
-from .engine import N_DIRS, N_MOVES, P1, P2, DIRS, FULL
+from .engine import N_DIRS, P1, P2, DIRS
 from .play import play_game
 
 
@@ -14,7 +14,7 @@ def _device():
 
 
 def n_actions(size):
-    return size * size * N_DIRS * N_MOVES
+    return size * size * N_DIRS
 
 
 def generate_dataset(env_factory, agent_factory, opponent_factory, games=200, path=None, max_steps=2000):
@@ -100,15 +100,12 @@ class PolicyAgent:
         n = self.size
         # Winning-move override: never throw away a capture of the enemy general.
         for a in acts:
-            mt = a % N_MOVES
-            idx = a // N_MOVES
-            d = idx % N_DIRS
-            src = idx // N_DIRS
+            d = a % N_DIRS
+            src = a // N_DIRS
             r, c = src // n, src % n
             dr, dc = DIRS[d]
             rr, cc = r + dr, c + dc
-            N = env.army[r, c]
-            m = (N - 1) if mt == FULL else (N // 2)
+            m = env.army[r, c] - 1
             if (env.owner[rr, cc] == enemy and env.general[rr, cc]
                     and m > env.army[rr, cc]):
                 return a

@@ -6,9 +6,6 @@ P2 = 2
 MOUNTAIN = -1
 DIRS = [(-1, 0), (1, 0), (0, -1), (0, 1)]
 N_DIRS = 4
-N_MOVES = 2        # 0 = half move, 1 = full move
-HALF = 0
-FULL = 1
 PRODUCE_INTERVAL = 25   # normal tiles produce +1 every this many turns
 
 
@@ -87,12 +84,11 @@ class Env:
         acts = []
         srcs = np.argwhere((self.owner == player) & (self.army >= 2))
         for r, c in srcs:
-            base = (int(r) * n + int(c)) * N_DIRS * N_MOVES
+            base = (int(r) * n + int(c)) * N_DIRS
             for d, (dr, dc) in enumerate(DIRS):
                 rr, cc = int(r) + dr, int(c) + dc
                 if 0 <= rr < n and 0 <= cc < n and self.owner[rr, cc] != MOUNTAIN:
-                    for mt in range(N_MOVES):
-                        acts.append(base + d * N_MOVES + mt)
+                    acts.append(base + d)
         return acts
 
     def step(self, a1, a2):
@@ -108,15 +104,13 @@ class Env:
 
     def _apply_move(self, p, action):
         n = self.size
-        mt = action % N_MOVES
-        idx = action // N_MOVES
-        d = idx % N_DIRS
-        src = idx // N_DIRS
+        d = action % N_DIRS
+        src = action // N_DIRS
         r, c = src // n, src % n
         dr, dc = DIRS[d]
         rr, cc = r + dr, c + dc
         N = self.army[r, c]
-        m = (N - 1) if mt == FULL else (N // 2)
+        m = N - 1  # full move: move all but 1
         self.army[r, c] -= m
         to = self.owner[rr, cc]
         de = self.army[rr, cc]

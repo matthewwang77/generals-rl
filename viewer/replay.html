@@ -28,25 +28,23 @@
 <div id="board"></div>
 <script>
 const DIRS = [[-1, 0], [1, 0], [0, -1], [0, 1]];
-const N_DIRS = 4, N_MOVES = 2;
+const N_DIRS = 4;
 let frames = [], idx = 0, timer = null;
 const board = document.getElementById("board");
 const info = document.getElementById("info");
 
 function decodeMove(a, n) {
   if (a == null) return null;
-  const mt = a % N_MOVES;
-  const idx2 = Math.floor(a / N_MOVES);
-  const d = idx2 % N_DIRS;
-  const src = Math.floor(idx2 / N_DIRS);
+  const d = a % N_DIRS;
+  const src = Math.floor(a / N_DIRS);
   const r = Math.floor(src / n), c = src % n;
-  return { r, c, rr: r + DIRS[d][0], cc: c + DIRS[d][1], mt };
+  return { r, c, rr: r + DIRS[d][0], cc: c + DIRS[d][1] };
 }
 
 function moveText(a, n, name) {
   const mv = decodeMove(a, n);
   if (!mv) return name + " 无";
-  return name + ` (${mv.r},${mv.c})→(${mv.rr},${mv.cc})${mv.mt ? "全移" : "半移"}`;
+  return name + ` (${mv.r},${mv.c})→(${mv.rr},${mv.cc})`;
 }
 
 function render(i) {

@@ -1,11 +1,11 @@
 import numpy as np
-from generals.engine import Env, EMPTY, P1, P2, DIRS, N_DIRS, N_MOVES
+from generals.engine import Env, EMPTY, P1, P2, DIRS, N_DIRS
 from generals.bots import RandomBot, BaselineBot
 from generals.play import play_game
 
 
-def action(env, r, c, d, mt=0):
-    return (r * env.size + c) * N_DIRS * N_MOVES + d * N_MOVES + mt
+def action(env, r, c, d):
+    return (r * env.size + c) * N_DIRS + d
 
 
 def blank_env(size=4):
@@ -43,7 +43,7 @@ def test_baseline_takes_free_general():
     env.general[1, 2] = True
     bot = BaselineBot(seed=0)
     a = bot.act(env, P1)
-    assert a == action(env, 1, 1, DIRS.index((0, 1)), 0)
+    assert a == action(env, 1, 1, DIRS.index((0, 1)))
 
 
 def test_baseline_beats_random():

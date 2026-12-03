@@ -1,5 +1,5 @@
 import numpy as np
-from .engine import EMPTY, P1, P2, MOUNTAIN, DIRS, N_DIRS, N_MOVES, HALF, FULL
+from .engine import EMPTY, P1, P2, MOUNTAIN, DIRS, N_DIRS
 
 
 class RandomBot:
@@ -14,7 +14,7 @@ class RandomBot:
 
 
 class BaselineBot:
-    """攒兵 -> 攻城堡（唯一经济） -> 雪球 -> 碾压敌方将军。"""
+    """前期扩地攒爆发 -> 攒兵攻城堡 -> 便宜吃敌 -> 雪球碾压敌方将军。"""
 
     def __init__(self, seed=None):
         self.rng = np.random.default_rng(seed)
@@ -48,7 +48,7 @@ class BaselineBot:
             if a is not None:
                 return a
 
-        # 3. 朝目标进军：兵力不够时目标是最近的城堡，够强则目标改为敌方将军
+        # 5. 朝目标进军：兵力不够时目标是最近的城堡，够强则目标改为敌方将军
         target = self._objective(env, player, enemy)
         a = self._march(env, player, enemy, acts, target)
         if a is not None:
@@ -63,20 +63,15 @@ class BaselineBot:
 
     def _decode(self, env, a):
         n = env.size
-        mt = a % N_MOVES
-        idx = a // N_MOVES
-        d = idx % N_DIRS
-        src = idx // N_DIRS
-        return src // n, src % n, d, mt
-
-    def _move_amount(self, N, mt):
-        return (N - 1) if mt == FULL else (N // 2)
+        d = a % N_DIRS
+        src = a // N_DIRS
+        return src // n, src % n, d
 
     def _find_win(self, env, player, enemy, acts):
         for a in acts:
-            r, c, d, mt = self._decode(env, a)
+            r, c, d = self._decode(env, a)
             rr, cc = r + DIRS[d][0], c + DIRS[d][1]
-            m = self._move_amount(env.army[r, c], mt)
+            m = env.army[r, c] - 1
             if (env.owner[rr, cc] == enemy and env.general[rr, cc]
                     and m > env.army[rr, cc]):
                 return a
@@ -85,10 +80,10 @@ class BaselineBot:
     def _find_castle_conquer(self, env, acts):
         best, best_m = None, -1
         for a in acts:
-            r, c, d, mt = self._decode(env, a)
+            r, c, d = self._decode(env, a)
             rr, cc = r + DIRS[d][0], c + DIRS[d][1]
             if env.owner[rr, cc] == EMPTY and env.city[rr, cc]:
-                m = self._move_amount(env.army[r, c], mt)
+                m = env.army[r, c] - 1
                 if m > env.army[rr, cc] and m > best_m:
                     best, best_m = a, m
         return best
@@ -96,10 +91,10 @@ class BaselineBot:
     def _find_attack(self, env, enemy, acts):
         best, best_score = None, -1e9
         for a in acts:
-            r, c, d, mt = self._decode(env, a)
+            r, c, d = self._decode(env, a)
             rr, cc = r + DIRS[d][0], c + DIRS[d][1]
             if env.owner[rr, cc] == enemy and not env.general[rr, cc]:
-                m = self._move_amount(env.army[r, c], mt)
+                m = env.army[r, c] - 1
                 de = env.army[rr, cc]
                 if m > de:
                     # 便宜吃敌（尤其敌城堡，是对方经济）
@@ -109,17 +104,15 @@ class BaselineBot:
         return best
 
     def _expand(self, env, player, acts):
-        # 占空地：半移便宜地认领领土，供 25 回合爆发和防御纵深
+        # 占空地：认领领土，供 25 回合爆发和防御纵深
         best, best_score = None, -1e9
         for a in acts:
-            r, c, d, mt = self._decode(env, a)
+            r, c, d = self._decode(env, a)
             rr, cc = r + DIRS[d][0], c + DIRS[d][1]
             if env.owner[rr, cc] == EMPTY and env.army[rr, cc] == 0:
                 score = 2.0
-                if mt == HALF:
-                    score += 1.0          # 半移认领便宜，保持源格子存活
                 if env.army[r, c] >= 4:
-                    score += 0.5          # 用「出得起兵」的格子去认领
+                    score += 0.5  # 用「出得起兵」的格子去认领
                 if score > best_score:
                     best, best_score = a, score
         return best
@@ -189,17 +182,15 @@ class BaselineBot:
 
         best_a, best_val = None, -1e9
         for a in acts:
-            r, c, d, mt = self._decode(env, a)
+            r, c, d = self._decode(env, a)
             rr, cc = r + DIRS[d][0], c + DIRS[d][1]
             if not np.isfinite(dist[r, c]):
                 continue
             de = env.army[rr, cc]
             # 攻不下的受守格（敌方格子或中立城堡）不硬上，等兵力集结
-            if de > 0 and env.owner[rr, cc] != player and self._move_amount(env.army[r, c], mt) <= de:
+            if de > 0 and env.owner[rr, cc] != player and env.army[r, c] - 1 <= de:
                 continue
             val = -dist[rr, cc] * 10.0 + env.army[r, c] * 0.05
-            if mt == FULL and env.army[r, c] >= 15:
-                val += 1.0  # 大军全移更高效（集中兵力，不拆散）
             if val > best_val:
                 best_val, best_a = val, a
         return best_a
