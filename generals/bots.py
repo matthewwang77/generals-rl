@@ -45,10 +45,8 @@ class BaselineBot:
         if a is not None:
             return a
 
-        # 4. 发现敌方将军 + 我方总兵力占优（leaderboard） -> 聚集兵力进攻
-        my_army = int(env.army[env.owner == player].sum())
-        enemy_army = int(env.army[env.owner == enemy].sum())
-        if self.enemy_general is not None and my_army > enemy_army:
+        # 4. 发现敌方将军 -> 聚集兵力进攻
+        if self.enemy_general is not None:
             a = self._march(env, player, enemy, acts, self.enemy_general)
             if a is not None:
                 return a
