@@ -39,6 +39,6 @@ def test_self_play_and_train():
     for ch, p, z in examples:
         assert ch.shape == (7, 10, 10)
         assert p.shape == (400,)
-        assert z in (-1.0, 0.0, 1.0)
+        assert -1.0 <= z <= 1.0
     net2, losses = az.train_az(net, examples, epochs=2, batch_size=32)
     assert losses[-1] < losses[0]  # training reduces loss

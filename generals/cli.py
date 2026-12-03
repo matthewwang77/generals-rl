@@ -59,7 +59,8 @@ def cmd_az_train(args):
     env_factory = lambda: Env(size=args.size, seed=args.seed, max_turns=args.max_turns)
     az.train_loop(env_factory, n_iters=args.iters, n_games=args.games,
                   n_sims=args.sims, epochs=args.epochs, size=args.size,
-                  out=args.out, eval_games=args.eval_games)
+                  out=args.out, eval_games=args.eval_games,
+                  warm_games=args.warm_games, warm_epochs=args.warm_epochs)
 
 
 def cmd_az_eval(args):
@@ -129,8 +130,10 @@ def main():
     p.add_argument("--sims", type=int, default=25)
     p.add_argument("--epochs", type=int, default=5)
     p.add_argument("--eval-games", type=int, default=10)
-    p.add_argument("--max-turns", type=int, default=200)
+    p.add_argument("--max-turns", type=int, default=250)
     p.add_argument("--out", default="az_model.pt")
+    p.add_argument("--warm-games", type=int, default=50)
+    p.add_argument("--warm-epochs", type=int, default=5)
     p.set_defaults(func=cmd_az_train)
 
     p = sub.add_parser("az_eval")
