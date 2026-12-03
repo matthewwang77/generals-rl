@@ -37,6 +37,11 @@ class BaselineBot:
         if a is not None:
             return a
 
+        # 3. 便宜攻下敌方格子/城堡（削弱对方）
+        a = self._find_attack(env, enemy, acts)
+        if a is not None:
+            return a
+
         # 3. 朝目标进军：兵力不够时目标是最近的城堡，够强则目标改为敌方将军
         target = self._objective(env, player, enemy)
         a = self._march(env, player, enemy, acts, target)
@@ -80,6 +85,21 @@ class BaselineBot:
                 m = self._move_amount(env.army[r, c], mt)
                 if m > env.army[rr, cc] and m > best_m:
                     best, best_m = a, m
+        return best
+
+    def _find_attack(self, env, enemy, acts):
+        best, best_score = None, -1e9
+        for a in acts:
+            r, c, d, mt = self._decode(env, a)
+            rr, cc = r + DIRS[d][0], c + DIRS[d][1]
+            if env.owner[rr, cc] == enemy and not env.general[rr, cc]:
+                m = self._move_amount(env.army[r, c], mt)
+                de = env.army[rr, cc]
+                if m > de:
+                    # 便宜吃敌（尤其敌城堡，是对方经济）
+                    score = (m - de) + (20.0 if env.city[rr, cc] else 0.0)
+                    if score > best_score:
+                        best, best_score = a, score
         return best
 
     def _objective(self, env, player, enemy):
@@ -155,8 +175,8 @@ class BaselineBot:
                     and self._move_amount(env.army[r, c], mt) <= env.army[rr, cc]):
                 continue
             val = -dist[rr, cc] * 10.0 + env.army[r, c] * 0.05
-            if mt == FULL:
-                val -= 0.3
+            if mt == FULL and env.army[r, c] >= 15:
+                val += 1.0  # 大军全移更高效（集中兵力，不拆散）
             if val > best_val:
                 best_val, best_a = val, a
         return best_a
