@@ -193,8 +193,9 @@ class BaselineBot:
             rr, cc = r + DIRS[d][0], c + DIRS[d][1]
             if not np.isfinite(dist[r, c]):
                 continue
-            if (env.owner[rr, cc] == enemy and env.general[rr, cc]
-                    and self._move_amount(env.army[r, c], mt) <= env.army[rr, cc]):
+            de = env.army[rr, cc]
+            # 攻不下的受守格（敌方格子或中立城堡）不硬上，等兵力集结
+            if de > 0 and env.owner[rr, cc] != player and self._move_amount(env.army[r, c], mt) <= de:
                 continue
             val = -dist[rr, cc] * 10.0 + env.army[r, c] * 0.05
             if mt == FULL and env.army[r, c] >= 15:
