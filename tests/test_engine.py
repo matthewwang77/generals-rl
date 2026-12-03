@@ -40,3 +40,28 @@ def test_generals_have_neighbors_reachable():
                 env.owner[r + dr, c + dc] != MOUNTAIN
                 for dr, dc in DIRS
             )
+
+
+def test_production_plain_tile():
+    env = blank_env()
+    env.owner[1, 1] = P1
+    env.army[1, 1] = 3
+    env._produce(P1)
+    assert env.army[1, 1] == 4
+
+
+def test_city_production_extra():
+    env = blank_env()
+    env.owner[3, 3] = P1
+    env.army[3, 3] = 5
+    env.city[3, 3] = True
+    env._produce(P1)
+    assert env.army[3, 3] == 7  # +1 tile, +1 city
+
+
+def test_production_ignores_other_player():
+    env = blank_env()
+    env.owner[2, 2] = P2
+    env.army[2, 2] = 9
+    env._produce(P1)
+    assert env.army[2, 2] == 9

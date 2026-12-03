@@ -66,6 +66,11 @@ class Env:
             return
         self.city[r, c] = True
 
+    def _produce(self, p):
+        mine = self.owner == p
+        self.army[mine] += 1
+        self.army[mine & self.city] += 1
+
     def get_state(self):
         return {"owner": self.owner.copy(), "army": self.army.copy(),
                 "city": self.city.copy(), "general": self.general.copy(),
