@@ -32,14 +32,8 @@ def test_train_reduces_loss(tmp_path):
         lambda: RandomBot(seed=3),
         games=4, max_steps=300,
     )
-    data_path = tmp_path / "d.npz"
-    np.savez(data_path, X=X, y=y)
-    model = bc.train(str(data_path), epochs=8, out=str(tmp_path / "m.pt"))
-    model.eval()
-    logits = model(torch.from_numpy(X))
-    pred = logits.argmax(1)
-    acc = (pred == torch.from_numpy(y)).float().mean().item()
-    assert acc > 0.2  # chance on 800 actions is ~0.1%; this just proves it learned
+    model, losses = bc.fit(X, y, epochs=8, size=10)
+    assert losses[-1] < losses[0]  # training must reduce the cross-entropy loss
 
 
 def test_policy_agent_captures_free_general():

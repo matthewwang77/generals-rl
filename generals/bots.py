@@ -190,7 +190,10 @@ class BaselineBot:
             # 攻不下的受守格（敌方格子或中立城堡）不硬上，等兵力集结
             if de > 0 and env.owner[rr, cc] != player and env.army[r, c] - 1 <= de:
                 continue
-            val = -dist[rr, cc] * 10.0 + env.army[r, c] * 0.05
+            # 只走「向目标推进」的步，杜绝原地来回横跳
+            if dist[rr, cc] >= dist[r, c]:
+                continue
+            val = (dist[r, c] - dist[rr, cc]) * 10.0 + env.army[r, c] * 0.05
             if val > best_val:
                 best_val, best_a = val, a
         return best_a

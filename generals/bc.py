@@ -64,6 +64,7 @@ def fit(X, y, epochs=10, size=10, device=None):
     lossf = nn.CrossEntropyLoss()
     ds = torch.utils.data.TensorDataset(torch.from_numpy(X), torch.from_numpy(y))
     dl = torch.utils.data.DataLoader(ds, batch_size=256, shuffle=True)
+    losses = []
     for ep in range(epochs):
         tot, n = 0.0, 0
         for xb, yb in dl:
@@ -74,14 +75,15 @@ def fit(X, y, epochs=10, size=10, device=None):
             opt.step()
             tot += loss.item() * len(yb)
             n += len(yb)
+        losses.append(tot / n)
         print(f"  epoch {ep} loss {tot / n:.4f}")
-    return model.to("cpu")
+    return model.to("cpu"), losses
 
 
 def train(data_path, epochs=10, out="model.pt", device=None):
     d = np.load(data_path)
     X, y = d["X"], d["y"]
-    model = fit(X, y, epochs=epochs, size=int(X.shape[2]), device=device)
+    model, _ = fit(X, y, epochs=epochs, size=int(X.shape[2]), device=device)
     torch.save(model.state_dict(), out)
     return model
 
@@ -171,7 +173,7 @@ def dagger(expert, opponent_factory, size=10, games=6, iterations=5, epochs=6,
         X = np.concatenate(Xs, axis=0)
         y = np.concatenate(ys, axis=0)
         print(f"dagger iter {it}: {X.shape[0]} samples")
-        policy = fit(X, y, epochs=epochs, size=size)
+        policy, _ = fit(X, y, epochs=epochs, size=size)
         agent = PolicyAgent(policy, size=size)
         nx, ny = _rollout(agent, expert, opponent_factory, size, rollouts,
                           max_steps, seed + 1000 + it * rollouts)
