@@ -43,6 +43,17 @@ def cmd_eval(args):
     print(f"win rate vs {args.opponent}: {rate:.2f}")
 
 
+def cmd_dagger(args):
+    expert = BaselineBot(seed=args.seed)
+    opp = lambda: RandomBot(seed=args.seed + 1)
+    model = bc.dagger(expert, opp, size=args.size, games=args.games,
+                      iterations=args.iterations, epochs=args.epochs,
+                      rollouts=args.rollouts, max_steps=args.max_steps,
+                      seed=args.seed)
+    torch.save(model.state_dict(), args.out)
+    print(f"saved model to {args.out}")
+
+
 def main():
     ap = argparse.ArgumentParser()
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -79,6 +90,17 @@ def main():
     p.add_argument("--games", type=int, default=50)
     p.add_argument("--seed", type=int, default=0)
     p.set_defaults(func=cmd_eval)
+
+    p = sub.add_parser("dagger")
+    p.add_argument("--size", type=int, default=10)
+    p.add_argument("--games", type=int, default=6)
+    p.add_argument("--iterations", type=int, default=5)
+    p.add_argument("--rollouts", type=int, default=8)
+    p.add_argument("--epochs", type=int, default=6)
+    p.add_argument("--max-steps", type=int, default=8000)
+    p.add_argument("--seed", type=int, default=0)
+    p.add_argument("--out", default="model.pt")
+    p.set_defaults(func=cmd_dagger)
 
     args = ap.parse_args()
     args.func(args)

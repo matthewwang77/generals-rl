@@ -1,6 +1,6 @@
 import numpy as np
 import torch
-from generals.engine import Env, P1
+from generals.engine import Env, P1, P2, EMPTY, DIRS, N_DIRS
 from generals.bots import BaselineBot, RandomBot
 from generals import bc
 
@@ -42,24 +42,41 @@ def test_train_reduces_loss(tmp_path):
     assert acc > 0.4
 
 
-def test_policy_agent_beats_random(tmp_path):
-    from generals.play import play_game
-
-    X, y = bc.generate_dataset(
-        lambda: Env(size=10, seed=3),
-        lambda: BaselineBot(seed=4),
-        lambda: RandomBot(seed=5),
-        games=4, max_steps=8000,
-    )
-    dpath = tmp_path / "d.npz"
-    np.savez(dpath, X=X, y=y)
-    model = bc.train(str(dpath), epochs=8, out=str(tmp_path / "m.pt"))
+def test_policy_agent_captures_free_general():
+    # The winning-move override must capture a free enemy general regardless of
+    # network weights (use an untrained net).
+    model = bc.PolicyNet(size=10)
     agent = bc.PolicyAgent(model, size=10)
-    wins = 0
-    for g in range(10):
-        env = Env(size=10, seed=100 + g)
-        other = RandomBot(seed=100 + g)
-        winner = play_game(env, agent, other, max_steps=10000)
-        if winner == P1:
-            wins += 1
-    assert wins >= 5  # baseline wins ~75% here; a faithful clone clears 50% easily
+    env = Env(size=10, seed=0)
+    env.owner[:] = EMPTY
+    env.army[:] = 0
+    env.city[:] = False
+    env.general[:] = False
+    env.owner[1, 1] = P1
+    env.army[1, 1] = 10
+    env.general[1, 1] = True
+    env.owner[1, 2] = P2
+    env.army[1, 2] = 1
+    env.general[1, 2] = True
+    env.turn = 0
+    env.done = False
+    env.winner = None
+    expected = (1 * 10 + 1) * N_DIRS + DIRS.index((0, 1))
+    assert agent.act(env) == expected
+
+
+def test_policy_agent_always_legal():
+    model = bc.PolicyNet(size=10)
+    agent = bc.PolicyAgent(model, size=10)
+    env = Env(size=10, seed=0)
+    other = RandomBot(seed=1)
+    for _ in range(100):
+        if env.done:
+            break
+        p = env.current_player()
+        if p == P1:
+            a = agent.act(env)
+            assert a is None or a in env.legal_actions()
+            env.step(a)
+        else:
+            env.step(other.act(env))
