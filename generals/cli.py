@@ -24,6 +24,7 @@ def cmd_gen_dataset(args):
     X, y = bc.generate_dataset(
         lambda: Env(size=args.size, seed=args.seed),
         lambda: _bot(args.bot, args.seed),
+        lambda: _bot(args.opponent, args.seed + 1),
         games=args.games, path=args.out, max_steps=args.max_steps,
     )
     print(f"saved {X.shape[0]} samples to {args.out}")
@@ -59,6 +60,7 @@ def main():
     p.add_argument("--size", type=int, default=10)
     p.add_argument("--seed", type=int, default=0)
     p.add_argument("--bot", default="baseline")
+    p.add_argument("--opponent", default="random")
     p.add_argument("--games", type=int, default=200)
     p.add_argument("--out", default="data.npz")
     p.add_argument("--max-steps", type=int, default=2000)

@@ -1,7 +1,7 @@
 import numpy as np
 import torch
 import torch.nn as nn
-from .engine import N_DIRS
+from .engine import N_DIRS, P1
 
 
 def _device():
@@ -12,23 +12,27 @@ def _device():
     return "cpu"
 
 
-def generate_dataset(env_factory, bot_factory, games=200, path=None, max_steps=2000):
-    """Self-play the bot against itself, recording (state, action) per decision.
+def generate_dataset(env_factory, agent_factory, opponent_factory, games=200, path=None, max_steps=2000):
+    """Record (state, action) for the agent (P1) playing against the opponent (P2).
 
-    Capped per game because self-play does not reliably terminate (armies
-    inflate unboundedly); truncated games still yield valid training samples.
+    Clones from the deployment distribution (agent vs opponent) so the policy
+    sees winning captures; capped because some pairings do not terminate.
     """
     xs, ys = [], []
     for g in range(games):
         env = env_factory()
-        bot = bot_factory()
+        agent = agent_factory()
+        opp = opponent_factory()
         steps = 0
         while not env.done and steps < max_steps:
             p = env.current_player()
-            a = bot.act(env)
-            if a is not None:
-                xs.append(env.to_channels(p))
-                ys.append(a)
+            if p == P1:
+                a = agent.act(env)
+                if a is not None:
+                    xs.append(env.to_channels(p))
+                    ys.append(a)
+            else:
+                a = opp.act(env)
             env.step(a)
             steps += 1
     X = np.stack(xs).astype(np.float32)
