@@ -6,6 +6,10 @@ P2 = 2
 MOUNTAIN = -1
 DIRS = [(-1, 0), (1, 0), (0, -1), (0, 1)]
 N_DIRS = 4
+N_MOVES = 2        # 0 = half move, 1 = full move
+HALF = 0
+FULL = 1
+PRODUCE_INTERVAL = 25   # normal tiles produce +1 every this many turns
 
 
 class Env:
@@ -65,27 +69,64 @@ class Env:
         if self.owner[r, c] != EMPTY or self.general[r, c] or self.city[r, c]:
             return
         self.city[r, c] = True
+        self.army[r, c] = int(self.rng.integers(40, 51))  # neutral castle: 40..50
 
-    def _produce(self, p):
-        mine = self.owner == p
-        self.army[mine] += 1
-        self.army[mine & self.city] += 1
+    def _produce(self):
+        # Global production: both players' tiles produce simultaneously each turn.
+        owned = (self.owner == P1) | (self.owner == P2)
+        # cities and generals: +1 every turn
+        self.army[owned & (self.city | self.general)] += 1
+        # normal tiles: +1 every 25 turns (turn 25, 50, 75, ...)
+        if self.turn > 0 and self.turn % PRODUCE_INTERVAL == 0:
+            self.army[owned & ~self.city & ~self.general] += 1
+
+    def legal_actions(self, player):
+        if self.done:
+            return []
+        n = self.size
+        acts = []
+        srcs = np.argwhere((self.owner == player) & (self.army >= 2))
+        for r, c in srcs:
+            base = (int(r) * n + int(c)) * N_DIRS * N_MOVES
+            for d, (dr, dc) in enumerate(DIRS):
+                rr, cc = int(r) + dr, int(c) + dc
+                if 0 <= rr < n and 0 <= cc < n and self.owner[rr, cc] != MOUNTAIN:
+                    for mt in range(N_MOVES):
+                        acts.append(base + d * N_MOVES + mt)
+        return acts
+
+    def step(self, a1, a2):
+        """One turn: global production, then P1's move, then P2's move."""
+        assert not self.done
+        self._produce()
+        if a1 is not None:
+            self._apply_move(P1, a1)
+        if not self.done and a2 is not None:
+            self._apply_move(P2, a2)
+        self.turn += 1
+        return self.get_state(), self.done
 
     def _apply_move(self, p, action):
         n = self.size
-        d = action % N_DIRS
-        idx = action // N_DIRS
-        r, c = idx // n, idx % n
+        mt = action % N_MOVES
+        idx = action // N_MOVES
+        d = idx % N_DIRS
+        src = idx // N_DIRS
+        r, c = src // n, src % n
         dr, dc = DIRS[d]
         rr, cc = r + dr, c + dc
-        m = self.army[r, c] // 2
+        N = self.army[r, c]
+        m = (N - 1) if mt == FULL else (N // 2)
         self.army[r, c] -= m
         to = self.owner[rr, cc]
-        if to == EMPTY or to == p:
-            self.owner[rr, cc] = p
-            self.army[rr, cc] += m
+        de = self.army[rr, cc]
+        if to == p:
+            self.army[rr, cc] += m          # reinforce own tile
+        elif to == EMPTY and de == 0:
+            self.owner[rr, cc] = p          # freely occupy empty tile
+            self.army[rr, cc] = m
         else:
-            de = self.army[rr, cc]
+            # enemy tile OR neutral-with-army (e.g. neutral castle): conquer if m > de
             if m > de:
                 self.owner[rr, cc] = p
                 self.army[rr, cc] = m - de
@@ -93,34 +134,7 @@ class Env:
                     self.done = True
                     self.winner = p
             else:
-                self.army[rr, cc] = de - m
-
-    def current_player(self):
-        return P1 if self.turn % 2 == 0 else P2
-
-    def legal_actions(self):
-        if self.done:
-            return []
-        p = self.current_player()
-        n = self.size
-        acts = []
-        srcs = np.argwhere((self.owner == p) & (self.army >= 2))
-        for r, c in srcs:
-            base = (int(r) * n + int(c)) * N_DIRS
-            for d, (dr, dc) in enumerate(DIRS):
-                rr, cc = int(r) + dr, int(c) + dc
-                if 0 <= rr < n and 0 <= cc < n and self.owner[rr, cc] != MOUNTAIN:
-                    acts.append(base + d)
-        return acts
-
-    def step(self, action):
-        assert not self.done
-        p = self.current_player()
-        self._produce(p)
-        if action is not None:
-            self._apply_move(p, action)
-        self.turn += 1
-        return self.get_state(), self._reward(p), self.done
+                self.army[rr, cc] = de - m  # defender (or neutral) keeps de - m
 
     def _reward(self, p):
         if self.done:
@@ -132,7 +146,7 @@ class Env:
         mine = (self.owner == player).astype(np.float32)
         enemy = ((self.owner == P1) | (self.owner == P2)) & (self.owner != player)
         enemy = enemy.astype(np.float32)
-        army = (self.army / 20.0).astype(np.float32)
+        army = (self.army / 50.0).astype(np.float32)
         city = self.city.astype(np.float32)
         general = self.general.astype(np.float32)
         mountain = (self.owner == MOUNTAIN).astype(np.float32)

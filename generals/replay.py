@@ -5,12 +5,12 @@ class ReplayWriter:
     def __init__(self, path):
         self.f = open(path, "w")
 
-    def write_turn(self, env, player, action):
+    def write_turn(self, env, a1, a2):
         st = env.get_state()
         rec = {
             "turn": st["turn"],
-            "player": player,
-            "action": action,
+            "a1": a1,
+            "a2": a2,
             "owner": st["owner"].tolist(),
             "army": st["army"].tolist(),
             "city": st["city"].tolist(),

@@ -1,4 +1,4 @@
-from .engine import P1
+from .engine import P1, P2
 
 
 def play_game(env, a1, a2, writer=None, max_steps=None):
@@ -7,10 +7,10 @@ def play_game(env, a1, a2, writer=None, max_steps=None):
     while not env.done:
         if max_steps is not None and steps >= max_steps:
             break
-        p = env.current_player()
-        a = a1.act(env) if p == P1 else a2.act(env)
+        move1 = a1.act(env, P1)
+        move2 = a2.act(env, P2)
         if writer is not None:
-            writer.write_turn(env, p, a)
-        env.step(a)
+            writer.write_turn(env, move1, move2)
+        env.step(move1, move2)
         steps += 1
     return env.winner

@@ -1,7 +1,8 @@
 import numpy as np
 import torch
 import torch.nn as nn
-from .engine import N_DIRS, P1, P2, DIRS
+from .engine import N_DIRS, N_MOVES, P1, P2, DIRS, FULL
+from .play import play_game
 
 
 def _device():
@@ -12,12 +13,12 @@ def _device():
     return "cpu"
 
 
-def generate_dataset(env_factory, agent_factory, opponent_factory, games=200, path=None, max_steps=2000):
-    """Record (state, action) for the agent (P1) playing against the opponent (P2).
+def n_actions(size):
+    return size * size * N_DIRS * N_MOVES
 
-    Clones from the deployment distribution (agent vs opponent) so the policy
-    sees winning captures; capped because some pairings do not terminate.
-    """
+
+def generate_dataset(env_factory, agent_factory, opponent_factory, games=200, path=None, max_steps=2000):
+    """Record (state, action) for the agent (P1) playing vs opponent (P2), simultaneous turns."""
     xs, ys = [], []
     for g in range(games):
         env = env_factory()
@@ -25,15 +26,12 @@ def generate_dataset(env_factory, agent_factory, opponent_factory, games=200, pa
         opp = opponent_factory()
         steps = 0
         while not env.done and steps < max_steps:
-            p = env.current_player()
-            if p == P1:
-                a = agent.act(env)
-                if a is not None:
-                    xs.append(env.to_channels(p))
-                    ys.append(a)
-            else:
-                a = opp.act(env)
-            env.step(a)
+            a1 = agent.act(env, P1)
+            a2 = opp.act(env, P2)
+            if a1 is not None:
+                xs.append(env.to_channels(P1))
+                ys.append(a1)
+            env.step(a1, a2)
             steps += 1
     X = np.stack(xs).astype(np.float32)
     y = np.array(ys, dtype=np.int64)
@@ -45,7 +43,7 @@ def generate_dataset(env_factory, agent_factory, opponent_factory, games=200, pa
 class PolicyNet(nn.Module):
     def __init__(self, size=10):
         super().__init__()
-        self.n_actions = size * size * N_DIRS
+        self.n_actions = n_actions(size)
         self.net = nn.Sequential(
             nn.Conv2d(6, 32, 3, padding=1), nn.ReLU(),
             nn.Conv2d(32, 64, 3, padding=1), nn.ReLU(),
@@ -60,7 +58,6 @@ class PolicyNet(nn.Module):
 
 
 def fit(X, y, epochs=10, size=10, device=None):
-    """Train PolicyNet on in-memory (X, y); returns the model on CPU."""
     device = device or _device()
     model = PolicyNet(size=size).to(device)
     opt = torch.optim.Adam(model.parameters(), lr=1e-3)
@@ -95,35 +92,37 @@ class PolicyAgent:
         self.model.eval()
         self.size = size
 
-    def act(self, env):
-        p = env.current_player()
-        enemy = P1 if p == P2 else P2
-        acts = env.legal_actions()
+    def act(self, env, player):
+        enemy = P1 if player == P2 else P2
+        acts = env.legal_actions(player)
         if not acts:
             return None
         n = self.size
         # Winning-move override: never throw away a capture of the enemy general.
         for a in acts:
-            d = a % N_DIRS
-            idx = a // N_DIRS
-            r, c = idx // n, idx % n
+            mt = a % N_MOVES
+            idx = a // N_MOVES
+            d = idx % N_DIRS
+            src = idx // N_DIRS
+            r, c = src // n, src % n
             dr, dc = DIRS[d]
             rr, cc = r + dr, c + dc
+            N = env.army[r, c]
+            m = (N - 1) if mt == FULL else (N // 2)
             if (env.owner[rr, cc] == enemy and env.general[rr, cc]
-                    and env.army[r, c] // 2 > env.army[rr, cc]):
+                    and m > env.army[rr, cc]):
                 return a
-        x = torch.from_numpy(env.to_channels(p)).unsqueeze(0)
+        x = torch.from_numpy(env.to_channels(player)).unsqueeze(0)
         with torch.no_grad():
             logits = self.model(x)[0].numpy()
-        mask = np.full(self.size * self.size * N_DIRS, -1e9, dtype=np.float32)
+        mask = np.full(n_actions(self.size), -1e9, dtype=np.float32)
         mask[acts] = 0.0
         return int(np.argmax(logits + mask))
 
 
 def evaluate(model, games=50, opponent="random", size=10, seed=0, max_steps=2000):
     from .bots import RandomBot, BaselineBot
-    from .play import play_game
-    from .engine import Env, P1
+    from .engine import Env
 
     agent = PolicyAgent(model, size)
     wins = 0
@@ -136,7 +135,6 @@ def evaluate(model, games=50, opponent="random", size=10, seed=0, max_steps=2000
 
 
 def _rollout(agent, expert, opponent_factory, size, games, max_steps, seed_base):
-    """Roll out the current policy (P1) vs opponent, labeling visited states with expert."""
     from .engine import Env
 
     xs, ys = [], []
@@ -145,16 +143,13 @@ def _rollout(agent, expert, opponent_factory, size, games, max_steps, seed_base)
         opp = opponent_factory()
         steps = 0
         while not env.done and steps < max_steps:
-            p = env.current_player()
-            if p == P1:
-                a = agent.act(env)
-                ea = expert.act(env)
-                if ea is not None:
-                    xs.append(env.to_channels(p))
-                    ys.append(ea)
-                env.step(a)  # step the policy's action to stay on-policy
-            else:
-                env.step(opp.act(env))
+            a1 = agent.act(env, P1)
+            ea = expert.act(env, P1)
+            if ea is not None:
+                xs.append(env.to_channels(P1))
+                ys.append(ea)
+            a2 = opp.act(env, P2)
+            env.step(a1, a2)
             steps += 1
     if not xs:
         return (np.zeros((0, 6, size, size), dtype=np.float32),
@@ -164,12 +159,6 @@ def _rollout(agent, expert, opponent_factory, size, games, max_steps, seed_base)
 
 def dagger(expert, opponent_factory, size=10, games=6, iterations=5, epochs=6,
            rollouts=8, max_steps=8000, seed=0):
-    """DAgger: aggregate the policy's own visited states with expert labels, retrain.
-
-    Fixes behavior-cloning distribution drift: after seeding with expert
-    demonstrations, each iteration rolls out the current policy, labels the
-    states it actually reached with the expert's action, and retrains.
-    """
     from .engine import Env
 
     env_iter = iter(range(seed, seed + games))
