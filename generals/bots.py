@@ -42,9 +42,12 @@ class BaselineBot:
         if a is not None:
             return a
 
-        # 4. 前期扩张：turn 25 之前占空地，吃 25 回合的兵力爆发 + 攒防御纵深
-        if env.turn < 25:
-            a = self._expand(env, player, acts)
+        # 4. 扩张：占够 25 地之前，进军目标是「最近的空地」（连跳占地），而不是城堡
+        cheap_empty = np.argwhere((env.owner == EMPTY) & (env.army == 0))
+        my_land = int((env.owner == player).sum())
+        if len(cheap_empty) > 0 and my_land < 25:
+            target = self._nearest(env, player, cheap_empty)
+            a = self._march(env, player, enemy, acts, target)
             if a is not None:
                 return a
 
@@ -101,20 +104,6 @@ class BaselineBot:
                     score = (m - de) + (20.0 if env.city[rr, cc] else 0.0)
                     if score > best_score:
                         best, best_score = a, score
-        return best
-
-    def _expand(self, env, player, acts):
-        # 占空地：认领领土，供 25 回合爆发和防御纵深
-        best, best_score = None, -1e9
-        for a in acts:
-            r, c, d = self._decode(env, a)
-            rr, cc = r + DIRS[d][0], c + DIRS[d][1]
-            if env.owner[rr, cc] == EMPTY and env.army[rr, cc] == 0:
-                score = 2.0
-                if env.army[r, c] >= 4:
-                    score += 0.5  # 用「出得起兵」的格子去认领
-                if score > best_score:
-                    best, best_score = a, score
         return best
 
     def _objective(self, env, player, enemy):
