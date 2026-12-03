@@ -21,6 +21,7 @@ class BaselineBot:
     def __init__(self, seed=None):
         self.rng = np.random.default_rng(seed)
         self.enemy_general = None
+        self._sweeping = False  # 是否已经开波（开波后不再检查阈值）
 
     def act(self, env, player):
         acts = env.legal_actions(player)
@@ -56,8 +57,9 @@ class BaselineBot:
         my_land = int((env.owner == player).sum())
         if len(cheap_empty) > 0 and my_land < 25:
             biggest = int(env.army[env.owner == player].max())
-            if biggest < WAVE_THRESHOLD:
-                return None  # 等待攒一波兵，再连跳探索
+            if not self._sweeping and biggest < WAVE_THRESHOLD:
+                return None  # 只在第一次开波前等待攒兵
+            self._sweeping = True  # 已开波，连跳探索直到兵力耗尽
             # 目标：离敌方国王塔（对角）最近的空地，沿对角线探索
             n = env.size
             er, ec = (n - 2, n - 2) if player == P1 else (1, 1)
