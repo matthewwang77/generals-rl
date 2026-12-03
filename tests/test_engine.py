@@ -189,9 +189,12 @@ def test_step_both_players_move():
     env.army[3, 3] = 10
     env.general[3, 3] = True
     env.step(action(env, 1, 1, RIGHT), action(env, 3, 3, LEFT))
-    assert env.turn == 1
+    # one move-round: both players moved, but a turn (2 move-rounds) isn't done yet
+    assert env.sub_turn == 1
     assert env.owner[1, 2] == P1
     assert env.owner[3, 2] == P2
+    env.step(action(env, 1, 2, RIGHT), action(env, 3, 2, LEFT))
+    assert env.turn == 1  # two move-rounds complete one turn
 
 
 def test_conflict_empty_tie():

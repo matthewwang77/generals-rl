@@ -1,7 +1,7 @@
 import numpy as np
 import torch
 import torch.nn as nn
-from .engine import N_DIRS, P1, P2, DIRS
+from .engine import N_DIRS, P1, P2, DIRS, MOVES_PER_TURN
 from .play import play_game
 
 
@@ -26,12 +26,15 @@ def generate_dataset(env_factory, agent_factory, opponent_factory, games=200, pa
         opp = opponent_factory()
         steps = 0
         while not env.done and steps < max_steps:
-            a1 = agent.act(env, P1)
-            a2 = opp.act(env, P2)
-            if a1 is not None:
-                xs.append(env.to_channels(P1))
-                ys.append(a1)
-            env.step(a1, a2)
+            for _ in range(MOVES_PER_TURN):
+                a1 = agent.act(env, P1)
+                a2 = opp.act(env, P2)
+                if a1 is not None:
+                    xs.append(env.to_channels(P1))
+                    ys.append(a1)
+                env.step(a1, a2)
+                if env.done:
+                    break
             steps += 1
     X = np.stack(xs).astype(np.float32)
     y = np.array(ys, dtype=np.int64)
@@ -142,13 +145,16 @@ def _rollout(agent, expert, opponent_factory, size, games, max_steps, seed_base)
         opp = opponent_factory()
         steps = 0
         while not env.done and steps < max_steps:
-            a1 = agent.act(env, P1)
-            ea = expert.act(env, P1)
-            if ea is not None:
-                xs.append(env.to_channels(P1))
-                ys.append(ea)
-            a2 = opp.act(env, P2)
-            env.step(a1, a2)
+            for _ in range(MOVES_PER_TURN):
+                a1 = agent.act(env, P1)
+                ea = expert.act(env, P1)
+                if ea is not None:
+                    xs.append(env.to_channels(P1))
+                    ys.append(ea)
+                a2 = opp.act(env, P2)
+                env.step(a1, a2)
+                if env.done:
+                    break
             steps += 1
     if not xs:
         return (np.zeros((0, 6, size, size), dtype=np.float32),

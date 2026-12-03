@@ -7,6 +7,7 @@ MOUNTAIN = -1
 DIRS = [(-1, 0), (1, 0), (0, -1), (0, 1)]
 N_DIRS = 4
 PRODUCE_INTERVAL = 25   # normal tiles produce +1 every this many turns
+MOVES_PER_TURN = 2      # each player moves this many times per turn
 
 
 class Env:
@@ -22,6 +23,7 @@ class Env:
         self.city = np.zeros((n, n), dtype=bool)
         self.general = np.zeros((n, n), dtype=bool)
         self.turn = 0
+        self.sub_turn = 0
         self.done = False
         self.winner = None
         self._gen_map()
@@ -92,14 +94,21 @@ class Env:
         return acts
 
     def step(self, a1, a2):
-        """One turn: global production, then P1's move, then P2's move."""
+        """One move-round: P1 moves, then P2 moves.
+
+        A turn = global production (at the start) + MOVES_PER_TURN move-rounds.
+        """
         assert not self.done
-        self._produce()
+        if self.sub_turn == 0:
+            self._produce()
         if a1 is not None:
             self._apply_move(P1, a1)
         if not self.done and a2 is not None:
             self._apply_move(P2, a2)
-        self.turn += 1
+        self.sub_turn += 1
+        if self.sub_turn >= MOVES_PER_TURN:
+            self.sub_turn = 0
+            self.turn += 1
         return self.get_state(), self.done
 
     def _apply_move(self, p, action):
