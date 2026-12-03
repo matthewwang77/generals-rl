@@ -11,9 +11,10 @@ MOVES_PER_TURN = 2      # each player moves this many times per turn
 
 
 class Env:
-    def __init__(self, size=10, seed=None):
+    def __init__(self, size=10, seed=None, max_turns=None):
         self.size = size
         self.rng = np.random.default_rng(seed)
+        self.max_turns = max_turns
         self.reset()
 
     def reset(self):
@@ -109,6 +110,8 @@ class Env:
         if self.sub_turn >= MOVES_PER_TURN:
             self.sub_turn = 0
             self.turn += 1
+            if self.max_turns is not None and self.turn >= self.max_turns:
+                self.done = True      # 回合上限：和棋（winner 保持 None）
         return self.get_state(), self.done
 
     def _apply_move(self, p, action):

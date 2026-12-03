@@ -293,3 +293,16 @@ def test_random_play_invariants():
             env.step(_random_act(env, P1), _random_act(env, P2))
             steps += 1
             assert (env.army >= 0).all()
+
+
+def test_turn_limit_draw():
+    env = Env(size=4, seed=0, max_turns=3)
+    env.owner[1, 1] = P1
+    env.army[1, 1] = 100
+    env.general[1, 1] = True
+    env.owner[2, 2] = P2
+    env.army[2, 2] = 100
+    env.general[2, 2] = True
+    for _ in range(6):  # 3 turns * 2 move-rounds
+        env.step(None, None)
+    assert env.done and env.winner is None  # draw at turn limit
