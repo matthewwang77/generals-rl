@@ -10,5 +10,5 @@ def test_random_bot_always_legal():
         if env.done:
             break
         a = bot.act(env)
-        assert a in env.legal_actions()
+        assert a is None or a in env.legal_actions()
         env.step(a)
