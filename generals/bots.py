@@ -56,11 +56,6 @@ class BaselineBot:
         if a is not None:
             return a
 
-        # 3a. 软攻城堡（先削一刀，下一股补刀吃下）
-        a = self._find_castle_soften(env, acts)
-        if a is not None:
-            return a
-
         # 3b. 散兵集结吃城堡（周围散兵加起来够，就朝它汇兵）
         a = self._find_castle_gather(env, player, enemy, vis, acts)
         if a is not None:
@@ -146,35 +141,30 @@ class BaselineBot:
                     best, best_m = a, m
         return best
 
-    def _find_castle_soften(self, env, acts):
-        """软攻城堡：先用一股兵削城堡，另一股兵下一步就能补刀吃下。"""
-        for a in acts:
-            r, c, d = self._decode(env, a)
-            rr, cc = r + DIRS[d][0], c + DIRS[d][1]
-            if env.owner[rr, cc] == EMPTY and env.city[rr, cc]:
-                m = env.army[r, c] - 1
-                de = env.army[rr, cc]
-                if m <= de:
-                    for b in acts:
-                        r2, c2, d2 = self._decode(env, b)
-                        rr2, cc2 = r2 + DIRS[d2][0], c2 + DIRS[d2][1]
-                        if (rr2, cc2) == (rr, cc) and (r2, c2) != (r, c):
-                            m2 = env.army[r2, c2] - 1
-                            if m2 > de - m + 1:  # +1 城堡下回合产兵
-                                return a
-        return None
-
     def _find_castle_gather(self, env, player, enemy, vis, acts):
-        """附近城堡的散兵加起来能攻下 → 朝城堡集结（散兵汇成一股再吃）。"""
+        """城堡周围散兵加起来够 → 朝「集结点」集结，汇成一股再吃（不浪费兵）。"""
         castles = np.argwhere(env.city & (env.owner == EMPTY) & vis)
         for cand in castles:
             cr, cc = int(cand[0]), int(cand[1])
-            nearby = 0
-            for r, c in np.argwhere(env.owner == player):
-                if abs(r - cr) + abs(c - cc) <= 3:
-                    nearby += int(env.army[r, c])
-            if nearby > env.army[cr, cc] + 5:  # 散兵总和足够且有余量
-                a = self._march(env, player, enemy, acts, (cr, cc))
+            # 集结点 = 城堡旁我方兵力最多的格子
+            best_stage, best_army = None, -1
+            for dr, dc in DIRS:
+                rr, cc2 = cr + dr, cc + dc
+                if 0 <= rr < env.size and 0 <= cc2 < env.size and env.owner[rr, cc2] == player:
+                    if int(env.army[rr, cc2]) > best_army:
+                        best_army = int(env.army[rr, cc2])
+                        best_stage = (rr, cc2)
+            if best_stage is None:
+                continue
+            # 集结点已经能直接吃 → 交给 _find_castle_conquer
+            if best_army - 1 > env.army[cr, cc]:
+                continue
+            # 周围散兵总兵力够 → 朝集结点集结（目标是集结点，散兵往它挪就是前进）
+            nearby = sum(int(env.army[r, c])
+                         for r, c in np.argwhere(env.owner == player)
+                         if abs(r - cr) + abs(c - cc) <= 2)
+            if nearby > env.army[cr, cc] + 5:
+                a = self._march(env, player, enemy, acts, best_stage)
                 if a is not None:
                     return a
         return None
