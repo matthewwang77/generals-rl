@@ -25,7 +25,7 @@ class AZNet(nn.Module):
     def forward(self, x):
         h = self.trunk(x)
         policy = self.policy_head(h)
-        value = torch.tanh(self.value_head(h)).squeeze(-1)
+        value = self.value_head(h).squeeze(-1)  # 线性价值头（密集回报可以任意值）
         return policy, value
 
 
@@ -261,11 +261,24 @@ def warm_start(net, env_factory, games=50, epochs=5, size=10, device=None):
     return net.to("cpu")
 
 
-def play_vs_opponent(net, opponent_factory, env_factory, n_games=20, n_sims=25, temp=1.0, size=10):
-    """对抗训练：网络（P1）vs 对手（P2），记录 P1 的 (状态, MCTS 策略, 胜负)。
+def _score(env, p):
+    """状态的『优势得分』：兵力 + 10×城堡 + 2×领地 − 3×离敌方将军距离。"""
+    from .engine import P1, P2
+    enemy = P1 if p == P2 else P2
+    army = int(env.army[env.owner == p].sum())
+    castles = int(((env.owner == p) & env.city).sum())
+    land = int((env.owner == p).sum())
+    g = np.argwhere(env.general & (env.owner == enemy))
+    my = np.argwhere(env.owner == p)
+    if len(g) and len(my):
+        dist = min(abs(r - g[0][0]) + abs(c - g[0][1]) for r, c in my)
+    else:
+        dist = 2 * env.size
+    return army + 10 * castles + 2 * land - 3 * dist
 
-    用于打破冷启动——对手会赢也会输，价值头能拿到真正的 ±1 信号。
-    """
+
+def play_vs_opponent(net, opponent_factory, env_factory, n_games=20, n_sims=25, temp=1.0, size=10, gamma=0.99):
+    """对抗训练（密集奖励版）：每步奖励 = 优势得分变化，价值目标 = 折现累计回报。"""
     from .engine import P1, P2
 
     mcts = MCTS(net, n_sims=n_sims, size=size)
@@ -274,6 +287,8 @@ def play_vs_opponent(net, opponent_factory, env_factory, n_games=20, n_sims=25, 
         env = env_factory()
         opp = opponent_factory()
         states = []
+        rewards = []
+        prev_adv = _score(env, P1) - _score(env, P2)
         while not env.done:
             player = env.current_player()
             if player == P1:
@@ -286,15 +301,23 @@ def play_vs_opponent(net, opponent_factory, env_factory, n_games=20, n_sims=25, 
                 env.step_one(action)
             else:
                 env.step_one(opp.act(env, P2))
-        winner = env.winner
-        army1 = int(env.army[env.owner == P1].sum())
-        army2 = int(env.army[env.owner == P2].sum())
-        for ch, p in states:
-            if winner is None:
-                z = math.tanh((army1 - army2) / 100.0)  # 和棋：兵力优势塑形
-            else:
-                z = 1.0 if winner == P1 else -1.0
-            examples.append((ch, p, z))
+                adv = _score(env, P1) - _score(env, P2)
+                rewards.append((adv - prev_adv) / 20.0)
+                prev_adv = adv
+        # 终局奖励（补齐 P1 走完即结束的局）
+        term = 20.0 if env.winner == P1 else (-20.0 if env.winner == P2 else 0.0)
+        while len(rewards) < len(states):
+            rewards.append(0.0)
+        rewards[-1] += term
+        # 折现累计回报
+        G = 0.0
+        returns = []
+        for r in reversed(rewards):
+            G = r + gamma * G
+            returns.append(G)
+        returns.reverse()
+        for (ch, p), G in zip(states, returns):
+            examples.append((ch, p, G))
     return examples
 
 

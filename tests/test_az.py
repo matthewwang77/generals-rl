@@ -10,8 +10,7 @@ def test_aznet_forward_shapes():
     x = torch.zeros(2, 7, 10, 10)
     policy, value = net(x)
     assert policy.shape == (2, 400)
-    assert value.shape == (2,)
-    assert (value >= -1).all() and (value <= 1).all()
+    assert value.shape == (2,)  # 线性价值头（密集回报），不再限制在 [-1,1]
 
 
 def test_mcts_returns_valid_policy():
