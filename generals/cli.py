@@ -82,6 +82,12 @@ def cmd_human(args):
     human.human_play(env, bot, replay_path=args.replay)
 
 
+def cmd_serve(args):
+    from . import serve
+    serve.GAME = serve.Game(size=args.size, seed=args.seed, opponent=args.opponent)
+    serve.run(port=args.port)
+
+
 def main():
     ap = argparse.ArgumentParser()
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -164,6 +170,13 @@ def main():
     p.add_argument("--opponent", default="baseline")
     p.add_argument("--replay", default="human_game.jsonl")
     p.set_defaults(func=cmd_human)
+
+    p = sub.add_parser("serve")
+    p.add_argument("--size", type=int, default=10)
+    p.add_argument("--seed", type=int, default=0)
+    p.add_argument("--opponent", default="baseline")
+    p.add_argument("--port", type=int, default=8000)
+    p.set_defaults(func=cmd_serve)
 
     args = ap.parse_args()
     args.func(args)
