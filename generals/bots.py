@@ -56,6 +56,11 @@ class BaselineBot:
         if a is not None:
             return a
 
+        # 3b. 散兵集结吃城堡（周围散兵加起来够，就朝它汇兵）
+        a = self._find_castle_gather(env, player, enemy, vis, acts)
+        if a is not None:
+            return a
+
         # 4. 便宜攻下敌方格子/城堡
         a = self._find_attack(env, enemy, acts)
         if a is not None:
@@ -135,6 +140,21 @@ class BaselineBot:
                 if m > env.army[rr, cc] and m > best_m:
                     best, best_m = a, m
         return best
+
+    def _find_castle_gather(self, env, player, enemy, vis, acts):
+        """附近城堡的散兵加起来能攻下 → 朝城堡集结（散兵汇成一股再吃）。"""
+        castles = np.argwhere(env.city & (env.owner == EMPTY) & vis)
+        for cand in castles:
+            cr, cc = int(cand[0]), int(cand[1])
+            nearby = 0
+            for r, c in np.argwhere(env.owner == player):
+                if abs(r - cr) + abs(c - cc) <= 3:
+                    nearby += int(env.army[r, c])
+            if nearby > env.army[cr, cc] + 5:  # 散兵总和足够且有余量
+                a = self._march(env, player, enemy, acts, (cr, cc))
+                if a is not None:
+                    return a
+        return None
 
     def _find_attack(self, env, enemy, acts):
         best, best_score = None, -1e9
