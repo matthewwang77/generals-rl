@@ -56,6 +56,11 @@ class BaselineBot:
         if a is not None:
             return a
 
+        # 3a. 软攻城堡（先削一刀，下一股补刀吃下）
+        a = self._find_castle_soften(env, acts)
+        if a is not None:
+            return a
+
         # 3b. 散兵集结吃城堡（周围散兵加起来够，就朝它汇兵）
         a = self._find_castle_gather(env, player, enemy, vis, acts)
         if a is not None:
@@ -140,6 +145,24 @@ class BaselineBot:
                 if m > env.army[rr, cc] and m > best_m:
                     best, best_m = a, m
         return best
+
+    def _find_castle_soften(self, env, acts):
+        """软攻城堡：先用一股兵削城堡，另一股兵下一步就能补刀吃下。"""
+        for a in acts:
+            r, c, d = self._decode(env, a)
+            rr, cc = r + DIRS[d][0], c + DIRS[d][1]
+            if env.owner[rr, cc] == EMPTY and env.city[rr, cc]:
+                m = env.army[r, c] - 1
+                de = env.army[rr, cc]
+                if m <= de:
+                    for b in acts:
+                        r2, c2, d2 = self._decode(env, b)
+                        rr2, cc2 = r2 + DIRS[d2][0], c2 + DIRS[d2][1]
+                        if (rr2, cc2) == (rr, cc) and (r2, c2) != (r, c):
+                            m2 = env.army[r2, c2] - 1
+                            if m2 > de - m + 1:  # +1 城堡下回合产兵
+                                return a
+        return None
 
     def _find_castle_gather(self, env, player, enemy, vis, acts):
         """附近城堡的散兵加起来能攻下 → 朝城堡集结（散兵汇成一股再吃）。"""
