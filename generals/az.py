@@ -262,12 +262,19 @@ def warm_start(net, env_factory, games=50, epochs=5, size=10, device=None):
 
 
 def train_loop(env_factory, n_iters=10, n_games=20, n_sims=25, epochs=5,
-               size=10, out="az_model.pt", eval_games=10, warm_games=50, warm_epochs=5):
-    """AlphaZero 训练主循环：BC 预热 -> 自对弈 -> 训练 -> 评估（vs 基线 bot）。"""
+               size=10, out="az_model.pt", eval_games=10, warm_games=50, warm_epochs=5,
+               load=None):
+    """AlphaZero 训练主循环：BC 预热 -> 自对弈 -> 训练 -> 评估（vs 基线 bot）。
+
+    load：从已有模型继续训练（跳过预热）。
+    """
     from .bots import BaselineBot
 
     net = AZNet(size=size)
-    if warm_games > 0:
+    if load is not None:
+        print(f"=== 加载模型 {load}，跳过预热 ===")
+        net.load_state_dict(torch.load(load, map_location="cpu"))
+    elif warm_games > 0:
         print("=== warm start (behavior cloning) ===")
         net = warm_start(net, env_factory, games=warm_games, epochs=warm_epochs, size=size)
     for it in range(n_iters):

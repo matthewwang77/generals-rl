@@ -42,3 +42,14 @@ def test_self_play_and_train():
         assert -1.0 <= z <= 1.0
     net2, losses = az.train_az(net, examples, epochs=2, batch_size=32)
     assert losses[-1] < losses[0]  # training reduces loss
+
+
+def test_train_loop_load(tmp_path):
+    # 从已有模型加载（跳过预热），不训练也能跑通
+    net = AZNet(size=10)
+    path = str(tmp_path / "m.pt")
+    torch.save(net.state_dict(), path)
+    env_factory = lambda: Env(size=10, seed=0, max_turns=20)
+    net2 = az.train_loop(env_factory, n_iters=0, load=path, warm_games=0,
+                         size=10, out=str(tmp_path / "o.pt"))
+    assert net2 is not None

@@ -60,7 +60,8 @@ def cmd_az_train(args):
     az.train_loop(env_factory, n_iters=args.iters, n_games=args.games,
                   n_sims=args.sims, epochs=args.epochs, size=args.size,
                   out=args.out, eval_games=args.eval_games,
-                  warm_games=args.warm_games, warm_epochs=args.warm_epochs)
+                  warm_games=args.warm_games, warm_epochs=args.warm_epochs,
+                  load=args.load)
 
 
 def cmd_az_eval(args):
@@ -134,6 +135,7 @@ def main():
     p.add_argument("--out", default="az_model.pt")
     p.add_argument("--warm-games", type=int, default=50)
     p.add_argument("--warm-epochs", type=int, default=5)
+    p.add_argument("--load", default=None, help="从已有模型继续训练（跳过预热）")
     p.set_defaults(func=cmd_az_train)
 
     p = sub.add_parser("az_eval")
