@@ -261,13 +261,47 @@ def warm_start(net, env_factory, games=50, epochs=5, size=10, device=None):
     return net.to("cpu")
 
 
+def play_vs_opponent(net, opponent_factory, env_factory, n_games=20, n_sims=25, temp=1.0, size=10):
+    """对抗训练：网络（P1）vs 对手（P2），记录 P1 的 (状态, MCTS 策略, 胜负)。
+
+    用于打破冷启动——对手会赢也会输，价值头能拿到真正的 ±1 信号。
+    """
+    from .engine import P1, P2
+
+    mcts = MCTS(net, n_sims=n_sims, size=size)
+    examples = []
+    for g in range(n_games):
+        env = env_factory()
+        opp = opponent_factory()
+        states = []
+        while not env.done:
+            player = env.current_player()
+            if player == P1:
+                probs = mcts.search(env)
+                if probs is None:
+                    env.step_one(None)
+                    continue
+                action = sample_action(probs, temp)
+                states.append((env.to_channels(P1), probs))
+                env.step_one(action)
+            else:
+                env.step_one(opp.act(env, P2))
+        winner = env.winner
+        army1 = int(env.army[env.owner == P1].sum())
+        army2 = int(env.army[env.owner == P2].sum())
+        for ch, p in states:
+            if winner is None:
+                z = math.tanh((army1 - army2) / 100.0)  # 和棋：兵力优势塑形
+            else:
+                z = 1.0 if winner == P1 else -1.0
+            examples.append((ch, p, z))
+    return examples
+
+
 def train_loop(env_factory, n_iters=10, n_games=20, n_sims=25, epochs=5,
                size=10, out="az_model.pt", eval_games=10, warm_games=50, warm_epochs=5,
-               load=None):
-    """AlphaZero 训练主循环：BC 预热 -> 自对弈 -> 训练 -> 评估（vs 基线 bot）。
-
-    load：从已有模型继续训练（跳过预热）。
-    """
+               load=None, mode="vs_baseline"):
+    """AlphaZero 训练主循环。mode: "vs_baseline"（对抗基线 bot，推荐）或 "self"（自对弈）。"""
     from .bots import BaselineBot
 
     net = AZNet(size=size)
@@ -279,7 +313,11 @@ def train_loop(env_factory, n_iters=10, n_games=20, n_sims=25, epochs=5,
         net = warm_start(net, env_factory, games=warm_games, epochs=warm_epochs, size=size)
     for it in range(n_iters):
         print(f"=== iteration {it} ===")
-        examples = self_play(net, env_factory, n_games=n_games, n_sims=n_sims, size=size)
+        if mode == "vs_baseline":
+            examples = play_vs_opponent(net, lambda: BaselineBot(seed=it), env_factory,
+                                        n_games=n_games, n_sims=n_sims, size=size)
+        else:
+            examples = self_play(net, env_factory, n_games=n_games, n_sims=n_sims, size=size)
         print(f"  {len(examples)} examples")
         net, losses = train_az(net, examples, epochs=epochs)
         rate = evaluate_az(net, lambda: BaselineBot(seed=it), env_factory,

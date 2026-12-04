@@ -61,7 +61,7 @@ def cmd_az_train(args):
                   n_sims=args.sims, epochs=args.epochs, size=args.size,
                   out=args.out, eval_games=args.eval_games,
                   warm_games=args.warm_games, warm_epochs=args.warm_epochs,
-                  load=args.load)
+                  load=args.load, mode=args.mode)
 
 
 def cmd_az_eval(args):
@@ -136,6 +136,8 @@ def main():
     p.add_argument("--warm-games", type=int, default=50)
     p.add_argument("--warm-epochs", type=int, default=5)
     p.add_argument("--load", default=None, help="从已有模型继续训练（跳过预热）")
+    p.add_argument("--mode", default="vs_baseline", choices=["vs_baseline", "self"],
+                   help="训练方式：vs_baseline=对抗基线 bot（推荐），self=自对弈")
     p.set_defaults(func=cmd_az_train)
 
     p = sub.add_parser("az_eval")
