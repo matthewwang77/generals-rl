@@ -75,6 +75,13 @@ def cmd_az_eval(args):
     print(f"AZ win rate vs {args.opponent}: {rate:.2f}")
 
 
+def cmd_human(args):
+    from . import human
+    env = Env(size=args.size, seed=args.seed)
+    bot = _bot(args.opponent, args.seed + 1)
+    human.human_play(env, bot)
+
+
 def main():
     ap = argparse.ArgumentParser()
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -150,6 +157,12 @@ def main():
     p.add_argument("--sims", type=int, default=50)
     p.add_argument("--max-turns", type=int, default=200)
     p.set_defaults(func=cmd_az_eval)
+
+    p = sub.add_parser("human")
+    p.add_argument("--size", type=int, default=10)
+    p.add_argument("--seed", type=int, default=0)
+    p.add_argument("--opponent", default="baseline")
+    p.set_defaults(func=cmd_human)
 
     args = ap.parse_args()
     args.func(args)

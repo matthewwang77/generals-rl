@@ -262,19 +262,19 @@ def warm_start(net, env_factory, games=50, epochs=5, size=10, device=None):
 
 
 def _score(env, p):
-    """状态的『优势得分』：兵力 + 10×城堡 + 2×领地 − 3×离敌方将军距离。"""
+    """优势得分：最大一股兵（集中度）+ 20×城堡 − 3×离敌方将军距离。"""
     from .engine import P1, P2
     enemy = P1 if p == P2 else P2
-    army = int(env.army[env.owner == p].sum())
-    castles = int(((env.owner == p) & env.city).sum())
-    land = int((env.owner == p).sum())
+    mine = env.owner == p
+    biggest = int(env.army[mine].max()) if mine.any() else 0
+    castles = int((mine & env.city).sum())
     g = np.argwhere(env.general & (env.owner == enemy))
-    my = np.argwhere(env.owner == p)
+    my = np.argwhere(mine)
     if len(g) and len(my):
         dist = min(abs(r - g[0][0]) + abs(c - g[0][1]) for r, c in my)
     else:
         dist = 2 * env.size
-    return army + 10 * castles + 2 * land - 3 * dist
+    return biggest + 20 * castles - 3 * dist
 
 
 def play_vs_opponent(net, opponent_factory, env_factory, n_games=20, n_sims=25, temp=1.0, size=10, gamma=0.99):
@@ -305,7 +305,7 @@ def play_vs_opponent(net, opponent_factory, env_factory, n_games=20, n_sims=25, 
                 rewards.append((adv - prev_adv) / 20.0)
                 prev_adv = adv
         # 终局奖励（补齐 P1 走完即结束的局）
-        term = 20.0 if env.winner == P1 else (-20.0 if env.winner == P2 else 0.0)
+        term = 100.0 if env.winner == P1 else (-100.0 if env.winner == P2 else 0.0)
         while len(rewards) < len(states):
             rewards.append(0.0)
         rewards[-1] += term
