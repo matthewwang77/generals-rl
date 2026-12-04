@@ -1,7 +1,6 @@
 import numpy as np
 from .engine import EMPTY, P1, P2, MOUNTAIN, DIRS, N_DIRS
-
-WAVE_THRESHOLD = 13  # 扩张时攒到这个兵力再连跳探索（攻略「等 13 兵」）
+from .opening import search_opening
 
 
 class RandomBot:
@@ -28,7 +27,8 @@ class BaselineBot:
     def __init__(self, seed=None):
         self.rng = np.random.default_rng(seed)
         self.enemy_general = None
-        self._sweeping = False  # 是否已经开波（开波后不再检查阈值）
+        self._opening = None    # 搜索出的最优开局走法序列
+        self._opening_idx = 0
 
     def act(self, env, player):
         acts = env.legal_actions(player)
@@ -43,31 +43,46 @@ class BaselineBot:
         if a is not None:
             return a
 
-        # 2. 能攻下中立城堡就攻
+        # 2. 城堡数齐平/领先 + 发现敌人 → 进攻优先于吃城堡
+        my_castles = int(((env.owner == player) & env.city).sum())
+        enemy_castles = int(((env.owner == enemy) & env.city).sum())
+        if self.enemy_general is not None and my_castles >= enemy_castles:
+            a = self._march(env, player, enemy, acts, self.enemy_general)
+            if a is not None:
+                return a
+
+        # 3. 能攻下中立城堡就攻
         a = self._find_castle_conquer(env, acts)
         if a is not None:
             return a
 
-        # 3. 便宜攻下敌方格子/城堡
+        # 4. 便宜攻下敌方格子/城堡
         a = self._find_attack(env, enemy, acts)
         if a is not None:
             return a
 
-        # 4. 发现敌方将军 -> 聚集兵力进攻
+        # 5. 发现敌方将军（城堡落后时）→ 进攻
         if self.enemy_general is not None:
             a = self._march(env, player, enemy, acts, self.enemy_general)
             if a is not None:
                 return a
 
-        # 5. 扩张：等一波兵 -> 沿对角线（朝敌方国王塔）连跳探索
+        # 5. 扩张：用搜索出的最优开局（扇形围地），失效则回退启发式
         cheap_empty = np.argwhere((env.owner == EMPTY) & (env.army == 0) & vis)
         my_land = int((env.owner == player).sum())
         if len(cheap_empty) > 0 and my_land < 25:
-            biggest = int(env.army[env.owner == player].max())
-            if not self._sweeping and biggest < WAVE_THRESHOLD:
-                return None  # 只在第一次开波前等待攒兵
-            self._sweeping = True  # 已开波，连跳探索直到兵力耗尽
-            # 目标：离敌方国王塔（对角）最近的空地，沿对角线探索
+            if self._opening is None:
+                self._opening = search_opening(env, player, horizon_turns=25, beam=60)
+                self._opening_idx = 0
+            while self._opening_idx < len(self._opening):
+                a = self._opening[self._opening_idx]
+                self._opening_idx += 1
+                if a is None:
+                    return None  # 等待攒兵
+                if a in acts:
+                    return a
+                # 非法（对手干扰），继续试序列下一步
+            # 序列用完/失效：回退到「朝敌方国王塔」启发式
             n = env.size
             er, ec = (n - 2, n - 2) if player == P1 else (1, 1)
             target, bestd = None, 1e9
