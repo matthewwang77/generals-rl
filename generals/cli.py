@@ -79,7 +79,7 @@ def cmd_human(args):
     from . import human
     env = Env(size=args.size, seed=args.seed)
     bot = _bot(args.opponent, args.seed + 1)
-    human.human_play(env, bot)
+    human.human_play(env, bot, replay_path=args.replay)
 
 
 def main():
@@ -162,6 +162,7 @@ def main():
     p.add_argument("--size", type=int, default=10)
     p.add_argument("--seed", type=int, default=0)
     p.add_argument("--opponent", default="baseline")
+    p.add_argument("--replay", default="human_game.jsonl")
     p.set_defaults(func=cmd_human)
 
     args = ap.parse_args()
