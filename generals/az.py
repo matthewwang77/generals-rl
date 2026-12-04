@@ -302,7 +302,7 @@ def train_loop(env_factory, n_iters=10, n_games=20, n_sims=25, epochs=5,
                size=10, out="az_model.pt", eval_games=10, warm_games=50, warm_epochs=5,
                load=None, mode="vs_baseline"):
     """AlphaZero 训练主循环。mode: "vs_baseline"（对抗基线 bot，推荐）或 "self"（自对弈）。"""
-    from .bots import BaselineBot
+    from .bots import BaselineBot, RandomBot, PassBot
 
     net = AZNet(size=size)
     if load is not None:
@@ -313,16 +313,23 @@ def train_loop(env_factory, n_iters=10, n_games=20, n_sims=25, epochs=5,
         net = warm_start(net, env_factory, games=warm_games, epochs=warm_epochs, size=size)
     for it in range(n_iters):
         print(f"=== iteration {it} ===")
-        if mode == "vs_baseline":
-            examples = play_vs_opponent(net, lambda: BaselineBot(seed=it), env_factory,
-                                        n_games=n_games, n_sims=n_sims, size=size)
-        else:
+        if mode == "self":
             examples = self_play(net, env_factory, n_games=n_games, n_sims=n_sims, size=size)
+            eval_opp, label = (lambda: BaselineBot(seed=it)), "baseline"
+        else:
+            if mode == "vs_baseline":
+                opp, label = (lambda: BaselineBot(seed=it)), "baseline"
+            elif mode == "vs_random":
+                opp, label = (lambda: RandomBot(seed=it)), "random"
+            else:  # vs_pass
+                opp, label = (lambda: PassBot()), "pass"
+            examples = play_vs_opponent(net, opp, env_factory, n_games=n_games, n_sims=n_sims, size=size)
+            eval_opp = opp
         print(f"  {len(examples)} examples")
         net, losses = train_az(net, examples, epochs=epochs)
-        rate = evaluate_az(net, lambda: BaselineBot(seed=it), env_factory,
+        rate = evaluate_az(net, eval_opp, env_factory,
                            n_games=eval_games, n_sims=n_sims, size=size)
-        print(f"  win rate vs baseline: {rate:.2f}")
+        print(f"  win rate vs {label}: {rate:.2f}")
         torch.save(net.state_dict(), out)
     return net
 

@@ -15,6 +15,13 @@ class RandomBot:
         return int(self.rng.choice(acts))
 
 
+class PassBot:
+    """永远不动的对手（课程学习第一级：让网络学会「抓将军」）。"""
+
+    def act(self, env, player):
+        return None
+
+
 class BaselineBot:
     """前期扩地攒爆发 -> 攒兵攻城堡 -> 便宜吃敌 -> 雪球碾压敌方将军。"""
 

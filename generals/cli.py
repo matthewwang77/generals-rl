@@ -136,8 +136,9 @@ def main():
     p.add_argument("--warm-games", type=int, default=50)
     p.add_argument("--warm-epochs", type=int, default=5)
     p.add_argument("--load", default=None, help="从已有模型继续训练（跳过预热）")
-    p.add_argument("--mode", default="vs_baseline", choices=["vs_baseline", "self"],
-                   help="训练方式：vs_baseline=对抗基线 bot（推荐），self=自对弈")
+    p.add_argument("--mode", default="vs_baseline",
+                   choices=["vs_baseline", "vs_random", "vs_pass", "self"],
+                   help="课程学习：vs_pass → vs_random → vs_baseline；self=自对弈")
     p.set_defaults(func=cmd_az_train)
 
     p = sub.add_parser("az_eval")
