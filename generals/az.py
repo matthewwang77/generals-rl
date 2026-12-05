@@ -231,34 +231,55 @@ def evaluate_az(net, opponent_factory, env_factory, n_games=20, n_sims=50, size=
 
 
 def warm_start(net, env_factory, games=50, epochs=5, size=10, device=None):
-    """BC 预热：用基线 bot（对随机 bot）的数据训练 AZNet 的策略头，打破冷启动。"""
-    from .bc import generate_dataset, _device
+    """BC 预热：用基线 bot（对随机 bot）的数据同时训练策略头（CE）和价值头（拟合 _score）。
+
+    价值头不预热的话是随机的，会污染 MCTS 的多步搜索（一步吃将军还扛得住，
+    十几步的真实对局里 terminal 太深够不到，搜索就被随机 value 带偏）。"""
+    from .bc import _device
     from .bots import BaselineBot, RandomBot
+    from .engine import P1, P2, MOVES_PER_TURN
 
     device = device or _device()
-    X, y = generate_dataset(
-        env_factory,
-        lambda: BaselineBot(seed=0),
-        lambda: RandomBot(seed=1),
-        games=games, max_steps=4000,
-    )
+    X, y, Z = [], [], []
+    for g in range(games):
+        env = env_factory()
+        agent = BaselineBot(seed=0)
+        opp = RandomBot(seed=1)
+        while not env.done:
+            for _ in range(MOVES_PER_TURN):
+                a1 = agent.act(env, P1)
+                a2 = opp.act(env, P2)
+                if a1 is not None:
+                    X.append(env.to_channels(P1))
+                    y.append(a1)
+                    Z.append(_score(env, P1))
+                env.step(a1, a2)
+                if env.done:
+                    break
+    X = np.stack(X).astype(np.float32)
+    y = np.array(y, dtype=np.int64)
+    Z = np.array(Z, dtype=np.float32)
     net = net.to(device)
     opt = torch.optim.Adam(net.parameters(), lr=1e-3)
-    lossf = nn.CrossEntropyLoss()
-    ds = torch.utils.data.TensorDataset(torch.from_numpy(X), torch.from_numpy(y))
+    ce = nn.CrossEntropyLoss()
+    mse = nn.MSELoss()
+    ds = torch.utils.data.TensorDataset(torch.from_numpy(X), torch.from_numpy(y), torch.from_numpy(Z))
     dl = torch.utils.data.DataLoader(ds, batch_size=256, shuffle=True)
     for ep in range(epochs):
-        tot, n = 0.0, 0
-        for xb, yb in dl:
-            xb, yb = xb.to(device), yb.to(device)
-            logits, _ = net(xb)
-            loss = lossf(logits, yb)
+        tot_p = tot_v = n = 0.0
+        for xb, yb, zb in dl:
+            xb, yb, zb = xb.to(device), yb.to(device), zb.to(device)
+            logits, value = net(xb)
+            lp = ce(logits, yb)
+            lv = mse(value, zb)
+            loss = lp + lv
             opt.zero_grad()
             loss.backward()
             opt.step()
-            tot += loss.item() * len(yb)
-            n += len(yb)
-        print(f"  warmup epoch {ep} loss {tot/n:.4f}")
+            tot_p += lp.item() * len(xb)
+            tot_v += lv.item() * len(xb)
+            n += len(xb)
+        print(f"  warmup epoch {ep} policy {tot_p/n:.4f} value {tot_v/n:.4f}")
     return net.to("cpu")
 
 
