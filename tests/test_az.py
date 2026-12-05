@@ -56,8 +56,8 @@ def test_mcts_prefers_winning_move():
     assert probs[win_action] == probs.max()
 
 
-def test_score_uses_only_own_visible_info():
-    """迷雾下 _score 只依赖己方可见信息（己方格+己方将军），不泄漏敌方将军位置。"""
+def test_score_rewards_approaching_enemy_general():
+    """Φ 应奖励「靠近敌方将军」（其位置是固定已知常量，不是迷雾隐藏信息）。"""
     env = Env(size=10, seed=0)
     env.owner[:] = EMPTY
     env.army[:] = 0
@@ -66,23 +66,32 @@ def test_score_uses_only_own_visible_info():
     env.owner[1, 1] = P1
     env.army[1, 1] = 10
     env.general[1, 1] = True
-    # 敌方将军放在两个不同、都看不见的位置 → _score 应不变（不泄漏位置）
     env.owner[8, 8] = P2
-    env.army[8, 8] = 10
+    env.army[8, 8] = 1
+    env.general[8, 8] = True
+    s_far = az._score(env, P1)
+    env.owner[5, 5] = P1
+    env.army[5, 5] = 1  # 更靠近 (8,8)
+    s_close = az._score(env, P1)
+    assert s_close > s_far
+
+
+def test_score_ignores_hidden_enemy_army():
+    """Φ 不依赖敌方隐藏兵力（迷雾真藏的是兵力，不是将军位置）。"""
+    env = Env(size=10, seed=0)
+    env.owner[:] = EMPTY
+    env.army[:] = 0
+    env.city[:] = False
+    env.general[:] = False
+    env.owner[1, 1] = P1
+    env.army[1, 1] = 10
+    env.general[1, 1] = True
+    env.owner[8, 8] = P2
+    env.army[8, 8] = 1
     env.general[8, 8] = True
     s1 = az._score(env, P1)
-    env.owner[8, 8] = EMPTY
-    env.army[8, 8] = 0
-    env.general[8, 8] = False
-    env.owner[0, 8] = P2
-    env.army[0, 8] = 10
-    env.general[0, 8] = True
-    s2 = az._score(env, P1)
-    assert s1 == s2
-    # 己方格子越远离己方将军 → 进展项越大 → 分数越高
-    env.owner[5, 5] = P1
-    env.army[5, 5] = 1
-    assert az._score(env, P1) > s1
+    env.army[8, 8] = 999  # 敌方隐藏兵力变化
+    assert az._score(env, P1) == s1
 
 
 def test_self_play_and_train():

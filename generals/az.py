@@ -342,22 +342,32 @@ def warm_start(net, env_factory, games=50, epochs=5, size=10, device=None):
 
 
 def _score(env, p):
-    """战略潜力 Φ（迷雾一致）：总军力 + 40×城堡 + 4×领地 + 3×战略扩张。
+    """战略潜力 Φ：总军力 + 40×城堡 + 4×领地 + 3×战略扩张 − 15×离敌方将军距离。
 
     刻意不含「最大一股兵」——它会诱导 agent 在将军上原地来回攒一股兵（振荡）。
-    所有项只依赖 p 自己可见的信息（自己的格子/城堡/将军），迷雾一致。
-    城堡权重 40 ≈ 它整局能产出的兵，否则「吃掉 40 兵城堡」在 Φ 里是净亏。"""
+    城堡权重 40 ≈ 它整局能产出的兵，否则「吃掉 40 兵城堡」在 Φ 里是净亏。
+
+    注意：敌方将军位置在本引擎里是固定常量 (n-2,n-2)，不是迷雾隐藏的信息
+    （迷雾只藏军队和领地）。所以「离敌方将军距离」是合法信号，且是唯一直接
+    指向胜利（吃掉将军）的项——删掉它 agent 只会扩张，学不会行军去赢。"""
     from .engine import P1, P2
+    enemy = P1 if p == P2 else P2
     mine = env.owner == p
     total_army = int(env.army[mine].sum())
     castles = int((mine & env.city).sum())
     territory = int(mine.sum())
-    g = np.argwhere(env.general & (env.owner == p))
+    g_own = np.argwhere(env.general & (env.owner == p))
     my = np.argwhere(mine)
     progress = 0.0
-    if len(g) and len(my):
-        progress = max(abs(r - g[0][0]) + abs(c - g[0][1]) for r, c in my)
-    return (total_army + 40.0 * castles + 4.0 * territory + 3.0 * progress) / 50.0
+    if len(g_own) and len(my):
+        progress = max(abs(r - g_own[0][0]) + abs(c - g_own[0][1]) for r, c in my)
+    # 距离敌方将军（固定已知位置 (n-2,n-2)，不是迷雾隐藏信息）：越近越接近胜利
+    dist_enemy = 0.0
+    g_enemy = np.argwhere(env.general & (env.owner == enemy))
+    if len(g_enemy) and len(my):
+        dist_enemy = min(abs(r - g_enemy[0][0]) + abs(c - g_enemy[0][1]) for r, c in my)
+    return (total_army + 40.0 * castles + 4.0 * territory + 3.0 * progress
+            - 15.0 * dist_enemy) / 50.0
 
 
 def play_vs_opponent(net, opponent_factory, env_factory, n_games=20, n_sims=25, temp=1.0, size=10):

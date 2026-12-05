@@ -176,7 +176,12 @@ class Env:
 
     def to_channels(self, player):
         n = self.size
-        vis = self.visible_mask(player).astype(np.float32)
+        enemy_p = P1 if player == P2 else P2
+        # 敌方将军位置是固定已知常量 ((n-2,n-2))，不是迷雾隐藏的信息——恒视为可见。
+        # 这样它出现在 enemy/army/general 通道里，网络才能用「离敌方将军多远」这个
+        # 唯一指向胜利的信号（单独加一个通道网络学不动，实测全迷雾恒 0 胜）。
+        enemy_general_mask = (self.general & (self.owner == enemy_p)).astype(np.float32)
+        vis = np.maximum(self.visible_mask(player).astype(np.float32), enemy_general_mask)
         mine = ((self.owner == player) & (vis > 0)).astype(np.float32)
         enemy = ((self.owner == P1) | (self.owner == P2)) & (self.owner != player) & (vis > 0)
         enemy = enemy.astype(np.float32)
