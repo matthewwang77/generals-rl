@@ -301,12 +301,12 @@ def run_strategic_oracle(n_episodes=150, n_games=50, hold=10):
     若 C 赢而 A 不赢 → 瓶颈在高层选择；若 C 也赢不了 → 瓶颈在低层/表示。
     """
     from .eval import evaluate_tiers, baseline_agent_factory
-    from .goal import GoalNet, gen_goal_data, train_goal_policy
+    from .goal import GoalNet, gen_goal_data_baseline, train_goal_policy
     from .hrl import HighLevelNet, train_high_level, hrl_agent_factory
     from .oracle import oracle_agent_factory
 
     _seed_everything(0)
-    X, y = gen_goal_data(n=300, seed=0)
+    X, y = gen_goal_data_baseline(n_games=150, seed=0)
     net_l = train_goal_policy(GoalNet(size=5), X, y, epochs=15)
 
     print("=== D 手写 BaselineBot（黄金标准）===")
