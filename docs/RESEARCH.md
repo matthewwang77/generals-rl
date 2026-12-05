@@ -136,24 +136,50 @@
 - **R3（目标奖励）有害**：给「最大一股兵变大」发奖励，等于鼓励「一直集结、永不进攻」——这是最初 `MaxArmy` 振荡 bug 的翻版。
 - **关键 meta 发现**：之前出现的 51–77%「高胜率」是复现性漏洞的假象；真实 HRL 水平 vs Random 仅 ~19%（**低于随机基准 50%**）。
 
+### 阶段 12：Strategic Oracle——定位「低层执行」才是隐藏的主瓶颈
+
+用 A/B/C/D 对照（Learned HRL / 动态 Oracle / 手写 Baseline），把「为什么赢不了」拆成「高层选战略」和「低层走子执行」两部分。
+
+**修复低层之前**（greedy「朝目标走」的低层）：
+
+| Agent | PassBot | RandomBot | BaselineBot |
+|---|---|---|---|
+| D 手写 BaselineBot | 100% | 100% | 54% |
+| C Oracle + greedy 低层 | 24% | 50% | 28% |
+| A Learned HRL + greedy 低层 | 0% | 6% | 10% |
+
+**修复低层之后**（用 BaselineBot 的 Dijkstra 行军训练低层）：
+
+| Agent | PassBot | RandomBot | BaselineBot |
+|---|---|---|---|
+| D 手写 BaselineBot | 100% | 100% | 54% |
+| C Oracle + baseline 低层 | 52% | **100%** | 60% |
+| A Learned HRL + baseline 低层 | **56%** | **82%** | 54% |
+
+**发现**：
+
+1. **低层执行（不是高层战略）才是隐藏的主瓶颈**——greedy 低层的「朝目标走」比 baseline 的 Dijkstra 行军（只进不退 + 优先大股兵 + 集结）差了 76 个百分点。之前「执行 99.9%」是场景数据上的假象。
+2. **RL 第一次真正学会了玩**：A（Learned HRL）从 0%/6% 跳到 56%/82%，和手写 Oracle 基本打平。
+3. 剩余缺口只剩 **PassBot 堡垒**（52–56% vs 100%）——「攒够一大股兵再冲」这个特定问题。
+
 ---
 
 ## 四、核心结论
 
-经过 **11 个阶段、9 种方法**（BC → AlphaZero → 密集奖励 → Dual-Head → 课程学习 → 目标条件化 → HRL → Fixed-Duration Options → 奖励消融）逐一尝试和排除，得出一个**被实验证据支撑**的结论：
+经过 **12 个阶段、10 种方法**逐一尝试、排除和分解，得出一个**被实验证据支撑**的结论：
 
-> **这个游戏的胜利，需要「扇形扩张 → 集结散兵 → 择时总攻」的微妙时序协调。它抵抗了所有已尝试的标准方法——不是代码有 bug，而是「何时集结、何时进攻」这种时机判断，是稀疏奖励 + 长周期下的一个真实、尚未被攻克的开放问题。**
+> **这个游戏确实难，但难点比最初以为的更具体、也更可解：真正的瓶颈是「低层走子执行」（naive 的「朝目标走」），而不是抽象的战略时序。一旦用 BaselineBot 的 Dijkstra 行军把低层补上，学出来的高层策略（HRL）就达到了 56% vs Pass、82% vs Random——RL 第一次真正学会了这个游戏。剩余的问题被精确定位到「堡垒攻坚」（攒够大军冲不动的将军）。**
 
-这比「RL 就是难」更精确：我们已经**定位**了难点具体在哪（时序协调），也**排除**了迷雾、感知、编码、执行、战略持续性这些非难点；并且用可靠的评估框架 + 复现性修复，确保这些结论不是随机种子或测量误差的假象。
+这条结论的价值在于它经历了一个完整的科学过程：先用对照实验（Fixed Strategic Plan、Strategic Oracle）**排除**了迷雾、感知、编码、战略持续性；再用**评估框架 + 复现性修复**保证测量可信；最后用 Strategic Oracle **分解**出「低层执行」这个隐藏的主瓶颈并修复它，把负结果翻成了正结果。
 
 ---
 
 ## 五、这个项目证明了什么（对研究/学习的价值）
 
 1. **工程完整性**：引擎、AI、回放、对战、训练管线一应俱全，可复现。
-2. **方法论**：每个实验回答一个问题，通过对照实验（Fixed Strategic Plan）精确定位瓶颈，而不是靠猜；用四级评估框架 + 置信区间 + 多种子，保证结论不是随机种子或测量误差的假象。
-3. **诚实的负结果**：不是「调参调到赢」，而是「9 种方法都试了，精确报告了为什么还没赢」——这在机器学习研究里同样有价值，甚至更难得。
-4. **可继续的方向**：Opportunity Cost 奖励、Hindsight Experience Replay（HER）、学出来的战略终止条件（Options Framework）。
+2. **方法论**：每个实验回答一个问题，通过对照实验（Fixed Strategic Plan、Strategic Oracle）精确定位瓶颈，而不是靠猜；用四级评估框架 + 置信区间 + 多种子，保证结论不是随机种子或测量误差的假象。
+3. **从负结果到正结果的完整闭环**：不是「调参调到赢」，而是「10 种方法试了、负结果如实记录、再用 Oracle 实验找到隐藏主瓶颈、修复后 RL 第一次真正学会（56–82%）」——这比单纯报一个高胜率更有研究价值。
+4. **可继续的方向**：堡垒攻坚（攒够大军冲不动的将军）、Opportunity Cost 奖励、Hindsight Experience Replay（HER）。
 
 ---
 
@@ -161,7 +187,7 @@
 
 ```bash
 pip install -r requirements.txt
-pytest -q                                    # 57 个测试
+pytest -q                                    # 60 个测试
 python -m generals.cli serve                  # 浏览器人机对战
 python -m generals.experiments fsp            # Fixed Strategic Plan 实验
 python -m generals.experiments imitation      # 模仿 vs 任务成功
@@ -170,6 +196,7 @@ python -m generals.experiments hrl            # 分层强化学习
 python -m generals.experiments temporal       # Fixed-Duration Options
 python -m generals.experiments eval           # 四级评估框架
 python -m generals.experiments reward         # 奖励消融（多种子配对）
+python -m generals.experiments oracle         # Strategic Oracle（定位低层执行瓶颈）
 ```
 
-代码结构：`generals/engine.py`（引擎）、`generals/az.py`（AlphaZero）、`generals/scenarios.py` + `curriculum.py`（课程）、`generals/goal.py`（目标条件化）、`generals/hrl.py`（分层 RL）、`generals/eval.py`（评估框架）、`generals/experiments.py`（诊断实验）。
+代码结构：`generals/engine.py`（引擎）、`generals/az.py`（AlphaZero）、`generals/scenarios.py` + `curriculum.py`（课程）、`generals/goal.py`（目标条件化）、`generals/hrl.py`（分层 RL）、`generals/oracle.py`（战略 Oracle）、`generals/eval.py`（评估框架）、`generals/experiments.py`（诊断实验）。
