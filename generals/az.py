@@ -144,10 +144,12 @@ def sample_action(probs, temp=1.0):
 
 
 def _advantage(env, p):
-    """玩家 p 的战略优势 Φ(p) − Φ(对手)。"""
-    from .engine import P1, P2
-    enemy = P1 if p == P2 else P2
-    return _score(env, p) - _score(env, enemy)
+    """玩家 p 的战略优势 = 自身潜力 Φ(p)（迷雾一致）。
+
+    只依赖 p 自己可观测的信息（自己的军力/领土/城堡 + 敌方将军的固定已知位置）。
+    刻意不再减 Φ(对手)：那会用到对手隐藏在迷雾里的军力和领土，造成
+    observation-target mismatch（观测不变、标签却随对手隐藏状态跳变）。"""
+    return _score(env, p)
 
 
 def _outcome(winner, p):

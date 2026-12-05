@@ -198,4 +198,61 @@ def train_curriculum(rounds=4, per_round=250, epochs=8, seed=0):
     return net, history
 
 
+def _policy_act(net, env, player):
+    """训练后的网络（greedy argmax）在场景里走子。"""
+    acts = env.legal_actions(player)
+    if not acts:
+        return None
+    x = torch.from_numpy(env.to_channels(player)).unsqueeze(0)
+    with torch.no_grad():
+        logits, _, _ = net(x)
+    mask = np.full(logits.shape[1], -1e9, dtype=np.float32)
+    mask[acts] = 0.0
+    return int((logits[0] + torch.from_numpy(mask)).argmax())
+
+
+def _opp_act(env, player, kind):
+    """场景里 P2 的行为：S5 会真的进攻（朝 P1 将军走），其余不动。"""
+    if kind != "s5" or player != P2:
+        return None
+    acts = env.legal_actions(P2)
+    if not acts:
+        return None
+    n = env.size
+    g = np.argwhere(env.general & (env.owner == P1))
+    if not len(g):
+        return acts[0]
+    tr, tc = g[0]
+    for a in acts:  # 能吃 P1 将军就直接吃
+        d = a % N_DIRS; s = a // N_DIRS; r, c = s // n, s % n
+        dr, dc = DIRS[d]; rr, cc = r + dr, c + dc
+        m = env.army[r, c] - 1
+        if (rr, cc) == (tr, tc) and m > env.army[rr, cc]:
+            return a
+    best, bd = None, 1e9
+    for a in acts:
+        d = a % N_DIRS; s = a // N_DIRS; r, c = s // n, s % n
+        dr, dc = DIRS[d]; rr, cc = r + dr, c + dc
+        dist = abs(rr - tr) + abs(cc - tc)
+        if dist < bd:
+            bd, best = dist, a
+    return best
+
+
+def task_success_rate(kind, net, n_trials=50, seed=0):
+    """任务成功率：网络自己完整玩一局场景（不是模仿专家），检查真的完成目标。"""
+    from . import scenarios
+    rng = np.random.default_rng(seed)
+    wins = 0
+    for _ in range(n_trials):
+        env = gen(kind, rng)
+        while not env.done and env.turn < 20:
+            p = env.current_player()
+            a = _policy_act(net, env, p) if p == P1 else _opp_act(env, p, kind)
+            env.step_one(a)
+        if scenarios.success(env, kind):
+            wins += 1
+    return wins / n_trials
+
+
 ALL = ["s1", "s2", "s3", "s4", "s5"]

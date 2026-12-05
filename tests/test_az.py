@@ -94,6 +94,25 @@ def test_score_ignores_hidden_enemy_army():
     assert az._score(env, P1) == s1
 
 
+def test_advantage_ignores_hidden_enemy_army():
+    """_advantage（价值头训练标签）不得泄漏敌方隐藏兵力（observation-target 一致）。"""
+    env = Env(size=10, seed=0)
+    env.owner[:] = EMPTY
+    env.army[:] = 0
+    env.city[:] = False
+    env.general[:] = False
+    env.owner[1, 1] = P1
+    env.army[1, 1] = 10
+    env.general[1, 1] = True
+    env.owner[8, 8] = P2
+    env.army[8, 8] = 1
+    env.general[8, 8] = True
+    a1 = az._advantage(env, P1)
+    env.army[8, 8] = 500  # P1 观测不变，只给 P2 加隐藏兵力
+    a2 = az._advantage(env, P1)
+    assert a1 == a2
+
+
 def test_self_play_and_train():
     net = AZNet(size=10)
     env_factory = lambda: Env(size=10, seed=0, max_turns=25)
