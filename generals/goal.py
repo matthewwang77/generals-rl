@@ -65,6 +65,35 @@ def gen_goal_data(n=400, seed=0):
     return np.stack(X).astype(np.float32), np.array(y, dtype=np.int64)
 
 
+def gen_goal_data_baseline(n_games=200, size=5, seed=0):
+    """用 BaselineBot 的 Dijkstra 行军当低层 expert（而非 greedy「朝目标走」）。
+
+    在完整游戏（baseline vs random）里收集 (目标条件化状态, baseline 的 Dijkstra
+    走子)。让 GoalNet 学到完整游戏真正需要的执行能力：只进不退、优先大股兵、集结。
+    """
+    from .bots import BaselineBot, RandomBot
+    from .oracle import baseline_oracle
+    X, y = [], []
+    for g in range(n_games):
+        env = Env(size=size, seed=seed + g, max_turns=80)
+        agent = BaselineBot(seed=0)
+        opp = RandomBot(seed=1)
+        while not env.done:
+            p = env.current_player()
+            if p == P1:
+                acts = env.legal_actions(P1)
+                intent, target = baseline_oracle(env, P1)
+                if target is not None:
+                    a = agent._march(env, P1, P2, acts, target)
+                    if a is not None:
+                        X.append(to_goal_channels(env, P1, target))
+                        y.append(a)
+                env.step_one(agent.act(env, P1))
+            else:
+                env.step_one(opp.act(env, P2))
+    return np.stack(X).astype(np.float32), np.array(y, dtype=np.int64)
+
+
 def train_goal_policy(net, X, y, epochs=15, lr=1e-3, batch_size=64):
     opt = torch.optim.Adam(net.parameters(), lr=lr)
     ce = nn.CrossEntropyLoss()
