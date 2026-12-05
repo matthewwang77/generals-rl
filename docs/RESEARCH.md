@@ -108,24 +108,52 @@
 
 结果：训练探索期 ~6.5% 胜率（随机探索偶尔撞对意图序列），贪心评估 0%。
 
+### 阶段 9：Fixed-Duration Options——检验「战略持续性」
+
+把高层意图改成**持续 hold 步再重选**（修「高层没有时间跨度」的问题），扫 hold=1/5/10/20：
+
+- 无明确趋势（训练采样 ~6–7%），**固定时长的战略持续性单独不改善**。
+- 保留为正式负结果：它只说明「固定持续」不够，不排除动态终止 / 择时。
+
+### 阶段 10：建立评估框架 + 修掉两个方法论 bug
+
+（a）建 `eval.py`：四级对手（Pass/Random/Baseline）+ Wilson 95% 置信区间 + 每局新建 agent。
+
+（b）过程抓到两个 bug：
+
+1. **状态跨局泄漏**：baseline vs baseline 曾显示假 100% 胜（agent 复用带缓存）→ 修正为 ~54%（先手优势，CI 覆盖 50%）。
+2. **复现性漏洞**：同一个 R0 配置两轮跑出 51% vs 26%（net_l 初始化 + DataLoader shuffle 消耗全局随机状态）→ 加 `_seed_everything` 修复（同进程跑两遍字节级一致）。
+
+### 阶段 11：奖励消融（在可靠测量下，5 种子配对）
+
+| 变体 | PassBot | RandomBot | BaselineBot |
+|---|---|---|---|
+| R0 纯 ΔΦ | 0% | **18.7%** ± 2.7% | 0% |
+| R1 ΔΦ+终局 | 0% | 20.0% | 0% |
+| R3 ΔΦ+目标奖励 | 0% | **6.7%** | 0% |
+
+- **R1（终局奖励）无用**：稀疏终局救不了早期高层决策。
+- **R3（目标奖励）有害**：给「最大一股兵变大」发奖励，等于鼓励「一直集结、永不进攻」——这是最初 `MaxArmy` 振荡 bug 的翻版。
+- **关键 meta 发现**：之前出现的 51–77%「高胜率」是复现性漏洞的假象；真实 HRL 水平 vs Random 仅 ~19%（**低于随机基准 50%**）。
+
 ---
 
 ## 四、核心结论
 
-经过 **8 个阶段、7 种方法**（BC → AlphaZero → 密集奖励 → Dual-Head → 课程学习 → 目标条件化 → HRL）逐一尝试和排除，得出一个**被实验证据支撑**的结论：
+经过 **11 个阶段、9 种方法**（BC → AlphaZero → 密集奖励 → Dual-Head → 课程学习 → 目标条件化 → HRL → Fixed-Duration Options → 奖励消融）逐一尝试和排除，得出一个**被实验证据支撑**的结论：
 
 > **这个游戏的胜利，需要「扇形扩张 → 集结散兵 → 择时总攻」的微妙时序协调。它抵抗了所有已尝试的标准方法——不是代码有 bug，而是「何时集结、何时进攻」这种时机判断，是稀疏奖励 + 长周期下的一个真实、尚未被攻克的开放问题。**
 
-这比「RL 就是难」更精确：我们已经**定位**了难点具体在哪（时序协调），也**排除**了迷雾、感知、编码、执行这些非难点。
+这比「RL 就是难」更精确：我们已经**定位**了难点具体在哪（时序协调），也**排除**了迷雾、感知、编码、执行、战略持续性这些非难点；并且用可靠的评估框架 + 复现性修复，确保这些结论不是随机种子或测量误差的假象。
 
 ---
 
 ## 五、这个项目证明了什么（对研究/学习的价值）
 
 1. **工程完整性**：引擎、AI、回放、对战、训练管线一应俱全，可复现。
-2. **方法论**：每个实验回答一个问题，通过对照实验（Fixed Strategic Plan）精确定位瓶颈，而不是靠猜。
-3. **诚实的负结果**：不是「调参调到赢」，而是「7 种方法都试了，精确报告了为什么还没赢」——这在机器学习研究里同样有价值，甚至更难得。
-4. **可继续的方向**：Hindsight Experience Replay（HER）、更稠密的高层奖励、目标条件化 + 分层 RL 的组合。
+2. **方法论**：每个实验回答一个问题，通过对照实验（Fixed Strategic Plan）精确定位瓶颈，而不是靠猜；用四级评估框架 + 置信区间 + 多种子，保证结论不是随机种子或测量误差的假象。
+3. **诚实的负结果**：不是「调参调到赢」，而是「9 种方法都试了，精确报告了为什么还没赢」——这在机器学习研究里同样有价值，甚至更难得。
+4. **可继续的方向**：Opportunity Cost 奖励、Hindsight Experience Replay（HER）、学出来的战略终止条件（Options Framework）。
 
 ---
 
@@ -133,12 +161,15 @@
 
 ```bash
 pip install -r requirements.txt
-pytest -q                                    # 54 个测试
+pytest -q                                    # 57 个测试
 python -m generals.cli serve                  # 浏览器人机对战
 python -m generals.experiments fsp            # Fixed Strategic Plan 实验
 python -m generals.experiments imitation      # 模仿 vs 任务成功
 python -m generals.experiments goal           # 目标条件化
 python -m generals.experiments hrl            # 分层强化学习
+python -m generals.experiments temporal       # Fixed-Duration Options
+python -m generals.experiments eval           # 四级评估框架
+python -m generals.experiments reward         # 奖励消融（多种子配对）
 ```
 
-代码结构：`generals/engine.py`（引擎）、`generals/az.py`（AlphaZero）、`generals/scenarios.py` + `curriculum.py`（课程）、`generals/goal.py`（目标条件化）、`generals/hrl.py`（分层 RL）、`generals/experiments.py`（诊断实验）。
+代码结构：`generals/engine.py`（引擎）、`generals/az.py`（AlphaZero）、`generals/scenarios.py` + `curriculum.py`（课程）、`generals/goal.py`（目标条件化）、`generals/hrl.py`（分层 RL）、`generals/eval.py`（评估框架）、`generals/experiments.py`（诊断实验）。
