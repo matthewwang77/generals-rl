@@ -263,7 +263,10 @@ def warm_start(net, env_factory, games=50, epochs=5, size=10, device=None):
 
 
 def _score(env, p):
-    """优势得分：最大一股兵（集中度）+ 20×城堡 − 3×离敌方将军距离。"""
+    """优势得分：最大一股兵（集中度）+ 20×城堡 − 3×离敌方将军距离。
+
+    迷雾下「离敌方将军距离」只有看到将军才算数（否则奖励用了网络看不见的信息，
+    价值头永远学不到一致的函数）。"""
     from .engine import P1, P2
     enemy = P1 if p == P2 else P2
     mine = env.owner == p
@@ -271,11 +274,10 @@ def _score(env, p):
     castles = int((mine & env.city).sum())
     g = np.argwhere(env.general & (env.owner == enemy))
     my = np.argwhere(mine)
-    if len(g) and len(my):
+    if len(g) and len(my) and env.visible_mask(p)[g[0][0], g[0][1]]:
         dist = min(abs(r - g[0][0]) + abs(c - g[0][1]) for r, c in my)
-    else:
-        dist = 2 * env.size
-    return biggest + 20 * castles - 3 * dist
+        return biggest + 20 * castles - 3 * dist
+    return biggest + 20 * castles
 
 
 def play_vs_opponent(net, opponent_factory, env_factory, n_games=20, n_sims=25, temp=1.0, size=10, gamma=0.99):

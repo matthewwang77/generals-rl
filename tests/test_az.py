@@ -54,6 +54,27 @@ def test_mcts_prefers_winning_move():
     assert probs[win_action] == probs.max()
 
 
+def test_score_hides_enemy_general_distance():
+    """迷雾下 _score 不得使用「离敌方将军距离」——奖励信号必须与网络可见信息一致。"""
+    env = Env(size=10, seed=0)
+    env.owner[:] = EMPTY
+    env.army[:] = 0
+    env.city[:] = False
+    env.general[:] = False
+    env.owner[1, 1] = P1
+    env.army[1, 1] = 10
+    env.general[1, 1] = True
+    env.owner[8, 8] = P2
+    env.army[8, 8] = 10
+    env.general[8, 8] = True
+    # 敌方将军 (8,8) 看不见 → 分数不含距离项：biggest(10) + 20*0 = 10
+    assert az._score(env, P1) == 10
+    # 把 P1 一格放到将军旁，看见后距离项才生效 → 分数应下降
+    env.owner[7, 8] = P1
+    env.army[7, 8] = 1
+    assert az._score(env, P1) < 10
+
+
 def test_self_play_and_train():
     net = AZNet(size=10)
     env_factory = lambda: Env(size=10, seed=0, max_turns=25)
