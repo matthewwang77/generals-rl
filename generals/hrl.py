@@ -69,11 +69,11 @@ def sample_intent(net_h, env, p, rng):
     return int(rng.choice(N_INTENTS, p=probs)), probs
 
 
-def rollout(net_h, net_l, env, gamma=0.99, hold=1):
-    """玩一局。hold = 高层意图持续多少步（Options 的持续时间）。
+def rollout(net_h, net_l, env, gamma=0.99, hold=1, terminal_scale=100.0):
+    """玩一局。hold = 高层意图持续多少步；terminal_scale = 终局奖励强度（0=纯 ΔΦ）。
 
-    返回 (状态, 意图索引, 意图概率, 折现回报) 列表，供 REINFORCE。每个意图
-    的回报 = 它持续期间 Φ 增量的折现和（+ 若期间终局，加终局奖励）。
+    返回 (状态, 意图索引, 意图概率, 折现回报) 列表。每个意图的回报 = 它持续期间
+    Φ 增量的折现和（+ 若期间终局，加 terminal_scale × 胜负）。
     """
     from .bots import PassBot
     opp = PassBot()
@@ -104,7 +104,7 @@ def rollout(net_h, net_l, env, gamma=0.99, hold=1):
                 sel = None
                 opt_rewards = []
     # 终局奖励归到最后打开的 option
-    term = 100.0 if env.winner == P1 else (-100.0 if env.winner == P2 else 0.0)
+    term = terminal_scale * (1.0 if env.winner == P1 else (-1.0 if env.winner == P2 else 0.0))
     if sel is not None:
         if not opt_rewards:
             opt_rewards.append(0.0)
@@ -119,13 +119,14 @@ def rollout(net_h, net_l, env, gamma=0.99, hold=1):
     return episodes, env.winner
 
 
-def train_high_level(net_h, net_l, env_factory, n_episodes=200, lr=1e-3, gamma=0.99, hold=1):
+def train_high_level(net_h, net_l, env_factory, n_episodes=200, lr=1e-3, gamma=0.99,
+                     hold=1, terminal_scale=100.0):
     """REINFORCE 训练高层策略（低层固定）。"""
     opt = torch.optim.Adam(net_h.parameters(), lr=lr)
     wins = 0
     for ep in range(n_episodes):
         env = env_factory()
-        episodes, winner = rollout(net_h, net_l, env, gamma, hold)
+        episodes, winner = rollout(net_h, net_l, env, gamma, hold, terminal_scale)
         wins += winner == P1
         X = np.stack([e[0] for e in episodes]).astype(np.float32)
         idxs = np.array([e[1] for e in episodes], dtype=np.int64)

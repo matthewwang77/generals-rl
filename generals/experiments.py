@@ -246,6 +246,30 @@ def run_eval_tiers(n_games=50, n_episodes=150, hold=10):
     return evaluate_tiers(hrl_agent_factory(net_h, net_l, hold), n_games=n_games, size=5, max_turns=80)
 
 
+def run_reward_ablation(variants=(("R0 ΔΦ only", 0.0), ("R1 ΔΦ+terminal", 100.0)),
+                        n_episodes=150, n_games=40, hold=10):
+    """奖励消融：R0（纯 ΔΦ）vs R1（ΔΦ + 终局），同种子同评估框架比较。
+
+    回答（Problem 2 R1）：终局奖励是否不足。
+    """
+    from .eval import evaluate_tiers
+    from .goal import GoalNet, gen_goal_data, train_goal_policy
+    from .hrl import HighLevelNet, train_high_level, hrl_agent_factory
+
+    X, y = gen_goal_data(n=300, seed=0)
+    net_l = train_goal_policy(GoalNet(size=5), X, y, epochs=15)
+    results = {}
+    for name, terminal_scale in variants:
+        net_h = HighLevelNet(size=5)
+        env_factory = lambda: Env(size=5, seed=np.random.randint(0, 100000), max_turns=80)
+        train_high_level(net_h, net_l, env_factory, n_episodes=n_episodes,
+                         hold=hold, terminal_scale=terminal_scale)
+        print(f"--- {name}（terminal_scale={terminal_scale}）---")
+        results[name] = evaluate_tiers(hrl_agent_factory(net_h, net_l, hold),
+                                       n_games=n_games, size=5, max_turns=80)
+    return results
+
+
 ALL_EXPERIMENTS = {
     "fsp": run_fixed_strategic_plan,
     "ablation": run_value_mix_ablation,
@@ -254,6 +278,7 @@ ALL_EXPERIMENTS = {
     "hrl": run_hrl,
     "temporal": run_temporal_ablation,
     "eval": run_eval_tiers,
+    "reward": run_reward_ablation,
 }
 
 
