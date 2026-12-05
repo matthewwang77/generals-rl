@@ -196,12 +196,38 @@ def run_hrl(n_episodes=200, n_games=8):
     return {"train_rate": train_rate, "eval_rate": rate}
 
 
+def run_temporal_ablation(holds=(1, 5, 10, 20), n_episodes=150, n_games=20):
+    """Fixed-Duration Strategic Options：高层意图持续 hold 步，扫 hold 看胜率变化。
+
+    回答（E1 假设检验）：战略持续性是否是关键——若 hold=5/10/20 明显优于 1，
+    则「无法持续执行正确战略」是瓶颈；否则持续性不是关键。
+    """
+    from .goal import GoalNet, gen_goal_data, train_goal_policy
+    from .hrl import HighLevelNet, train_high_level, eval_high_level
+
+    print("=== Fixed-Duration Strategic Options (hold 消融) ===")
+    X, y = gen_goal_data(n=300, seed=0)
+    net_l = train_goal_policy(GoalNet(size=5), X, y, epochs=15)
+    results = {}
+    for hold in holds:
+        net_h = HighLevelNet(size=5)
+        env_factory = lambda: Env(size=5, seed=np.random.randint(0, 100000), max_turns=80)
+        _, train_rate = train_high_level(net_h, net_l, env_factory,
+                                          n_episodes=n_episodes, hold=hold)
+        rate = eval_high_level(net_h, net_l, lambda: Env(size=5, seed=0, max_turns=80),
+                               n_games=n_games, hold=hold)
+        results[hold] = {"train_rate": train_rate, "eval_rate": rate}
+        print(f"  hold={hold:>2}: 训练采样 {train_rate:.3f}  评估 {rate:.3f}")
+    return results
+
+
 ALL_EXPERIMENTS = {
     "fsp": run_fixed_strategic_plan,
     "ablation": run_value_mix_ablation,
     "imitation": run_imitation_vs_success,
     "goal": run_goal_conditioned,
     "hrl": run_hrl,
+    "temporal": run_temporal_ablation,
 }
 
 

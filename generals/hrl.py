@@ -69,49 +69,63 @@ def sample_intent(net_h, env, p, rng):
     return int(rng.choice(N_INTENTS, p=probs)), probs
 
 
-def rollout(net_h, net_l, env, gamma=0.99):
-    """玩一局，返回 (状态, 意图索引, 意图概率, 折现回报) 列表，供 REINFORCE。"""
+def rollout(net_h, net_l, env, gamma=0.99, hold=1):
+    """玩一局。hold = 高层意图持续多少步（Options 的持续时间）。
+
+    返回 (状态, 意图索引, 意图概率, 折现回报) 列表，供 REINFORCE。每个意图
+    的回报 = 它持续期间 Φ 增量的折现和（+ 若期间终局，加终局奖励）。
+    """
     from .bots import PassBot
     opp = PassBot()
-    episodes = []   # (channels, intent_idx, prob, G)
-    rewards = []
-    states = []
+    episodes = []
     prev = _score(env, P1)
+    sel = None           # (channels, idx, prob) 当前打开的 option
+    opt_rewards = []     # 当前 option 累计的每步奖励
+    rng = np.random.default_rng()
     while not env.done:
         p = env.current_player()
         if p == P1:
-            intent_idx, probs = sample_intent(net_h, env, P1, np.random.default_rng())
-            tile = intent_to_tile(env, P1, INTENTS[intent_idx])
+            if sel is None:
+                idx, probs = sample_intent(net_h, env, P1, rng)
+                sel = (env.to_channels(P1), idx, probs[idx])
+            tile = intent_to_tile(env, P1, INTENTS[sel[1]])
             a = goal_act(net_l, env, P1, tile)
-            states.append((env.to_channels(P1), intent_idx, probs[intent_idx]))
             env.step_one(a)
         else:
             env.step_one(opp.act(env, P2))
             cur = _score(env, P1)
-            rewards.append(cur - prev)   # 密集：自身潜力增量
+            opt_rewards.append(cur - prev)
             prev = cur
+            if sel is not None and len(opt_rewards) >= hold:
+                G = 0.0
+                for r in reversed(opt_rewards):
+                    G = r + gamma * G
+                episodes.append((sel[0], sel[1], sel[2], G))
+                sel = None
+                opt_rewards = []
+    # 终局奖励归到最后打开的 option
     term = 100.0 if env.winner == P1 else (-100.0 if env.winner == P2 else 0.0)
-    while len(rewards) < len(states):
-        rewards.append(0.0)
-    rewards[-1] += term
-    G = 0.0
-    returns = []
-    for r in reversed(rewards):
-        G = r + gamma * G
-        returns.append(G)
-    returns.reverse()
-    for (ch, idx, prob), G in zip(states, returns):
-        episodes.append((ch, idx, prob, G))
+    if sel is not None:
+        if not opt_rewards:
+            opt_rewards.append(0.0)
+        G = 0.0
+        for r in reversed(opt_rewards):
+            G = r + gamma * G
+        G += term
+        episodes.append((sel[0], sel[1], sel[2], G))
+    elif episodes:
+        ch, idx, prob, G = episodes[-1]
+        episodes[-1] = (ch, idx, prob, G + term)
     return episodes, env.winner
 
 
-def train_high_level(net_h, net_l, env_factory, n_episodes=200, lr=1e-3, gamma=0.99):
+def train_high_level(net_h, net_l, env_factory, n_episodes=200, lr=1e-3, gamma=0.99, hold=1):
     """REINFORCE 训练高层策略（低层固定）。"""
     opt = torch.optim.Adam(net_h.parameters(), lr=lr)
     wins = 0
     for ep in range(n_episodes):
         env = env_factory()
-        episodes, winner = rollout(net_h, net_l, env, gamma)
+        episodes, winner = rollout(net_h, net_l, env, gamma, hold)
         wins += winner == P1
         X = np.stack([e[0] for e in episodes]).astype(np.float32)
         idxs = np.array([e[1] for e in episodes], dtype=np.int64)
@@ -128,25 +142,33 @@ def train_high_level(net_h, net_l, env_factory, n_episodes=200, lr=1e-3, gamma=0
         loss.backward()
         opt.step()
         if ep % 50 == 0:
-            print(f"  hrl ep {ep}: loss {loss.item():.4f} 近50局胜率 {wins/(ep+1):.3f}")
+            print(f"  hrl ep {ep}: loss {loss.item():.4f} 累计胜率 {wins/(ep+1):.3f}")
     return net_h, wins / n_episodes
 
 
-def eval_high_level(net_h, net_l, env_factory, n_games=20):
-    """评估：高层策略 + 低层执行 vs pass 的胜率。"""
+def eval_high_level(net_h, net_l, env_factory, n_games=20, hold=1):
+    """评估：高层策略 + 低层执行 vs pass 的胜率（hold = 意图持续步数）。"""
     from .bots import PassBot
     wins = 0
     for g in range(n_games):
         env = env_factory()
         opp = PassBot()
+        sel = None
+        steps = hold  # 强制首次选择
+        rng = np.random.default_rng(0)
         while not env.done:
             p = env.current_player()
             if p == P1:
-                intent_idx, _ = sample_intent(net_h, env, P1, np.random.default_rng(0))
-                tile = intent_to_tile(env, P1, INTENTS[intent_idx])
+                if steps >= hold:
+                    idx, _ = sample_intent(net_h, env, P1, rng)
+                    sel = idx
+                    steps = 0
+                steps += 1
+                tile = intent_to_tile(env, P1, INTENTS[sel])
                 a = goal_act(net_l, env, P1, tile)
             else:
                 a = opp.act(env, P2)
             env.step_one(a)
         wins += env.winner == P1
     return wins / n_games
+
