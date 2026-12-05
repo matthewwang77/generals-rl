@@ -174,11 +174,34 @@ def run_goal_conditioned(n_train=400, epochs=15, n_games=8, threshold=20):
     return {"exec_accuracy": acc, "win": wins, "draw": draws, "castles": castles / n_games}
 
 
+def run_hrl(n_episodes=200, n_games=8):
+    """分层强化学习：高层 REINFORCE 学意图（expand/castle/gather/attack），低层执行。
+
+    回答：高层自己学意图序列，能否比手写脚本更强地赢。
+    """
+    from .goal import GoalNet, gen_goal_data, train_goal_policy
+    from .hrl import HighLevelNet, train_high_level, eval_high_level
+
+    print("=== Hierarchical RL (5×5 vs pass) ===")
+    X, y = gen_goal_data(n=400, seed=0)
+    net_l = train_goal_policy(GoalNet(size=5), X, y, epochs=15)
+
+    net_h = HighLevelNet(size=5)
+    env_factory = lambda: Env(size=5, seed=np.random.randint(0, 100000), max_turns=80)
+    net_h, train_rate = train_high_level(net_h, net_l, env_factory, n_episodes=n_episodes)
+    print(f"  训练期采样胜率 = {train_rate:.3f}")
+
+    rate = eval_high_level(net_h, net_l, lambda: Env(size=5, seed=0, max_turns=80), n_games=n_games)
+    print(f"  评估胜率 = {rate:.3f}")
+    return {"train_rate": train_rate, "eval_rate": rate}
+
+
 ALL_EXPERIMENTS = {
     "fsp": run_fixed_strategic_plan,
     "ablation": run_value_mix_ablation,
     "imitation": run_imitation_vs_success,
     "goal": run_goal_conditioned,
+    "hrl": run_hrl,
 }
 
 
