@@ -231,16 +231,17 @@ def evaluate_az(net, opponent_factory, env_factory, n_games=20, n_sims=50, size=
 
 
 def warm_start(net, env_factory, games=50, epochs=5, size=10, device=None):
-    """BC 预热：用基线 bot（对随机 bot）的数据同时训练策略头（CE）和价值头（拟合 _score）。
+    """BC 预热：策略头拟合基线 bot 走法；价值头拟合「优势」Φ(p)−Φ(对手)，且双方视角都采。
 
-    价值头不预热的话是随机的，会污染 MCTS 的多步搜索（一步吃将军还扛得住，
-    十几步的真实对局里 terminal 太深够不到，搜索就被随机 value 带偏）。"""
+    关键：价值头必须预测「优势」而不是「己方潜力」——否则 vs_pass 时树只有一层
+    （对手无着法），己方走子不改变对手潜力，价值信号对己方所有走法都一样，MCTS
+    只能靠（几乎均匀的）策略先验乱走 → 振荡。优势随己方走子变化，才能区分走法。"""
     from .bc import _device
     from .bots import BaselineBot, RandomBot
     from .engine import P1, P2, MOVES_PER_TURN
 
     device = device or _device()
-    X, y, Z = [], [], []
+    Xp, yp, Xv, Zv = [], [], [], []
     for g in range(games):
         env = env_factory()
         agent = BaselineBot(seed=0)
@@ -250,54 +251,76 @@ def warm_start(net, env_factory, games=50, epochs=5, size=10, device=None):
                 a1 = agent.act(env, P1)
                 a2 = opp.act(env, P2)
                 if a1 is not None:
-                    X.append(env.to_channels(P1))
-                    y.append(a1)
-                    Z.append(_score(env, P1))
+                    Xp.append(env.to_channels(P1))
+                    yp.append(a1)
+                # 价值目标：双方各自视角的优势（full-info 的胜率代理）
+                Xv.append(env.to_channels(P1))
+                Zv.append(_score(env, P1) - _score(env, P2))
+                Xv.append(env.to_channels(P2))
+                Zv.append(_score(env, P2) - _score(env, P1))
                 env.step(a1, a2)
                 if env.done:
                     break
-    X = np.stack(X).astype(np.float32)
-    y = np.array(y, dtype=np.int64)
-    Z = np.array(Z, dtype=np.float32)
+    Xp = np.stack(Xp).astype(np.float32)
+    yp = np.array(yp, dtype=np.int64)
+    Xv = np.stack(Xv).astype(np.float32)
+    Zv = np.array(Zv, dtype=np.float32)
     net = net.to(device)
     opt = torch.optim.Adam(net.parameters(), lr=1e-3)
     ce = nn.CrossEntropyLoss()
     mse = nn.MSELoss()
-    ds = torch.utils.data.TensorDataset(torch.from_numpy(X), torch.from_numpy(y), torch.from_numpy(Z))
-    dl = torch.utils.data.DataLoader(ds, batch_size=256, shuffle=True)
+    dlp = torch.utils.data.DataLoader(
+        torch.utils.data.TensorDataset(torch.from_numpy(Xp), torch.from_numpy(yp)),
+        batch_size=256, shuffle=True)
+    dlv = torch.utils.data.DataLoader(
+        torch.utils.data.TensorDataset(torch.from_numpy(Xv), torch.from_numpy(Zv)),
+        batch_size=256, shuffle=True)
     for ep in range(epochs):
-        tot_p = tot_v = n = 0.0
-        for xb, yb, zb in dl:
-            xb, yb, zb = xb.to(device), yb.to(device), zb.to(device)
-            logits, value = net(xb)
-            lp = ce(logits, yb)
-            lv = mse(value, zb)
-            loss = lp + lv
+        tot_p = n_p = 0.0
+        for xb, yb in dlp:
+            xb, yb = xb.to(device), yb.to(device)
+            logits, _ = net(xb)
+            loss = ce(logits, yb)
             opt.zero_grad()
             loss.backward()
             opt.step()
-            tot_p += lp.item() * len(xb)
-            tot_v += lv.item() * len(xb)
-            n += len(xb)
-        print(f"  warmup epoch {ep} policy {tot_p/n:.4f} value {tot_v/n:.4f}")
+            tot_p += loss.item() * len(xb)
+            n_p += len(xb)
+        tot_v = n_v = 0.0
+        for xb, zb in dlv:
+            xb, zb = xb.to(device), zb.to(device)
+            _, value = net(xb)
+            loss = mse(value, zb)
+            opt.zero_grad()
+            loss.backward()
+            opt.step()
+            tot_v += loss.item() * len(xb)
+            n_v += len(xb)
+        print(f"  warmup epoch {ep} policy {tot_p/n_p:.4f} value {tot_v/n_v:.4f}")
     return net.to("cpu")
 
 
 def _score(env, p):
-    """优势得分（迷雾一致）：最大一股兵 + 20×城堡 + 3×离自己将军最远距离。
+    """战略潜力 Φ（迷雾一致）：总军力 + 10×城堡 + 4×领地 + 3×战略扩张。
 
-    「离敌方将军距离」在网络看不见将军时是隐藏信息，学不到；改用「离自己将军
-    最远一格」作为进展项——自己将军永远可见，越远=越深入敌方腹地，且迷雾一致。"""
+    刻意不含「最大一股兵」——它会诱导 agent 在将军上原地来回攒一股兵（振荡），
+    因为来回移动 + 将军产兵会让这一股兵越来越大、Φ 越涨越高。改成奖励「扩张」
+    （领地、战略纵深）和「经济」（城堡、总军力），原地振荡就涨不了分。
+
+    所有项只依赖 p 自己可见的信息（自己的格子/城堡/将军），迷雾一致。"""
     from .engine import P1, P2
     mine = env.owner == p
-    biggest = int(env.army[mine].max()) if mine.any() else 0
+    total_army = int(env.army[mine].sum())
     castles = int((mine & env.city).sum())
+    territory = int(mine.sum())
     g = np.argwhere(env.general & (env.owner == p))
     my = np.argwhere(mine)
     progress = 0.0
     if len(g) and len(my):
         progress = max(abs(r - g[0][0]) + abs(c - g[0][1]) for r, c in my)
-    return biggest + 20 * castles + 3.0 * progress
+    # 归一化到 ~[0, 10]，让线性价值头在 warm start 里能快速拟合（否则 MSE 在
+    # 几百量级上收敛太慢，MCTS 还是被没训好的 value 带偏）。
+    return (total_army + 10.0 * castles + 4.0 * territory + 3.0 * progress) / 50.0
 
 
 def play_vs_opponent(net, opponent_factory, env_factory, n_games=20, n_sims=25, temp=1.0, size=10, gamma=0.99):
@@ -311,7 +334,7 @@ def play_vs_opponent(net, opponent_factory, env_factory, n_games=20, n_sims=25, 
         opp = opponent_factory()
         states = []
         rewards = []
-        prev_adv = _score(env, P1) - _score(env, P2)
+        prev = _score(env, P1) - _score(env, P2)
         while not env.done:
             player = env.current_player()
             if player == P1:
@@ -324,9 +347,9 @@ def play_vs_opponent(net, opponent_factory, env_factory, n_games=20, n_sims=25, 
                 env.step_one(action)
             else:
                 env.step_one(opp.act(env, P2))
-                adv = _score(env, P1) - _score(env, P2)
-                rewards.append((adv - prev_adv) / 20.0)
-                prev_adv = adv
+                cur = _score(env, P1) - _score(env, P2)
+                rewards.append((cur - prev) / 20.0)
+                prev = cur
         # 终局奖励（补齐 P1 走完即结束的局）
         term = 100.0 if env.winner == P1 else (-100.0 if env.winner == P2 else 0.0)
         while len(rewards) < len(states):
