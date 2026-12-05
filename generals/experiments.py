@@ -324,6 +324,34 @@ def run_strategic_oracle(n_episodes=150, n_games=50, hold=10):
                           n_games=n_games, size=5, max_turns=80)
 
 
+def run_fortress(n_games=20, n_episodes=150, hold=10):
+    """Fortress Diagnostic：Learned HRL / Oracle / Baseline 打 F1–F4，记录战略指标。
+
+    回答（阶段 13）：PassBot 那 44% 失败是 A(没兵)/B(没集中)/C(时机错)/
+    D(突破不了)/E(转化不了) 哪种。
+    """
+    from .fortress import run_fortress_diagnostic
+    from .eval import baseline_agent_factory
+    from .goal import GoalNet, gen_goal_data_baseline, train_goal_policy
+    from .hrl import HighLevelNet, train_high_level, hrl_agent_factory
+    from .oracle import oracle_agent_factory
+
+    _seed_everything(0)
+    X, y = gen_goal_data_baseline(n_games=150, seed=0)
+    net_l = train_goal_policy(GoalNet(size=5), X, y, epochs=15)
+    net_h = HighLevelNet(size=5)
+    env_factory = lambda s: Env(size=5, seed=s, max_turns=80)
+    train_high_level(net_h, net_l, env_factory, n_episodes=n_episodes, hold=hold,
+                     terminal_scale=0.0, objective_scale=0.0)
+
+    print("=== D 手写 BaselineBot ===")
+    run_fortress_diagnostic(baseline_agent_factory(seed=0), n_games=n_games)
+    print("=== C 动态 Oracle + GoalNet ===")
+    run_fortress_diagnostic(oracle_agent_factory(net_l), n_games=n_games)
+    print("=== A Learned HRL + GoalNet ===")
+    run_fortress_diagnostic(hrl_agent_factory(net_h, net_l, hold), n_games=n_games)
+
+
 ALL_EXPERIMENTS = {
     "fsp": run_fixed_strategic_plan,
     "ablation": run_value_mix_ablation,
@@ -334,6 +362,7 @@ ALL_EXPERIMENTS = {
     "eval": run_eval_tiers,
     "reward": run_reward_ablation,
     "oracle": run_strategic_oracle,
+    "fortress": run_fortress,
 }
 
 
