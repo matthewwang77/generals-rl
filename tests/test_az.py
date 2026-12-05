@@ -54,8 +54,8 @@ def test_mcts_prefers_winning_move():
     assert probs[win_action] == probs.max()
 
 
-def test_score_hides_enemy_general_distance():
-    """迷雾下 _score 不得使用「离敌方将军距离」——奖励信号必须与网络可见信息一致。"""
+def test_score_uses_only_own_visible_info():
+    """迷雾下 _score 只依赖己方可见信息（己方格+己方将军），不泄漏敌方将军位置。"""
     env = Env(size=10, seed=0)
     env.owner[:] = EMPTY
     env.army[:] = 0
@@ -64,15 +64,23 @@ def test_score_hides_enemy_general_distance():
     env.owner[1, 1] = P1
     env.army[1, 1] = 10
     env.general[1, 1] = True
+    # 敌方将军放在两个不同、都看不见的位置 → _score 应不变（不泄漏位置）
     env.owner[8, 8] = P2
     env.army[8, 8] = 10
     env.general[8, 8] = True
-    # 敌方将军 (8,8) 看不见 → 分数不含距离项：biggest(10) + 20*0 = 10
-    assert az._score(env, P1) == 10
-    # 把 P1 一格放到将军旁，看见后距离项才生效 → 分数应下降
-    env.owner[7, 8] = P1
-    env.army[7, 8] = 1
-    assert az._score(env, P1) < 10
+    s1 = az._score(env, P1)
+    env.owner[8, 8] = EMPTY
+    env.army[8, 8] = 0
+    env.general[8, 8] = False
+    env.owner[0, 8] = P2
+    env.army[0, 8] = 10
+    env.general[0, 8] = True
+    s2 = az._score(env, P1)
+    assert s1 == s2
+    # 己方格子越远离己方将军 → 进展项越大 → 分数越高
+    env.owner[5, 5] = P1
+    env.army[5, 5] = 1
+    assert az._score(env, P1) > s1
 
 
 def test_self_play_and_train():
