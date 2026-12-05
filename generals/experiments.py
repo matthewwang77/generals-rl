@@ -246,6 +246,12 @@ def run_eval_tiers(n_games=50, n_episodes=150, hold=10):
     return evaluate_tiers(hrl_agent_factory(net_h, net_l, hold), n_games=n_games, size=5, max_turns=80)
 
 
+def _seed_everything(seed=0):
+    """固定 torch/numpy 全局随机种子，保证 net 初始化、DataLoader shuffle 都确定。"""
+    torch.manual_seed(seed)
+    np.random.seed(seed)
+
+
 def run_reward_ablation(n_seeds=5, n_episodes=150, n_games=30, hold=10,
                         variants=(("R0 ΔΦ only", 0.0, 0.0),
                                   ("R3 ΔΦ+objective", 0.0, 1.0))):
@@ -257,6 +263,8 @@ def run_reward_ablation(n_seeds=5, n_episodes=150, n_games=30, hold=10,
     from .bots import PassBot, RandomBot, BaselineBot
     from .goal import GoalNet, gen_goal_data, train_goal_policy
     from .hrl import HighLevelNet, train_high_level, hrl_agent_factory
+
+    _seed_everything(0)   # 固定 net_l 初始化 + DataLoader shuffle，堵复现性漏洞
 
     X, y = gen_goal_data(n=300, seed=0)
     net_l = train_goal_policy(GoalNet(size=5), X, y, epochs=15)
