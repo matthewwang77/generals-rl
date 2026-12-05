@@ -320,7 +320,9 @@ def _score(env, p):
         progress = max(abs(r - g[0][0]) + abs(c - g[0][1]) for r, c in my)
     # 归一化到 ~[0, 10]，让线性价值头在 warm start 里能快速拟合（否则 MSE 在
     # 几百量级上收敛太慢，MCTS 还是被没训好的 value 带偏）。
-    return (total_army + 10.0 * castles + 4.0 * territory + 3.0 * progress) / 50.0
+    # 城堡权重取 40（≈它在整局里能产出的兵），否则「吃掉 40 兵城堡」在 Φ 里是
+    # 净亏（-40 兵 +10 城堡），价值头就学不会「城堡值得打」。
+    return (total_army + 40.0 * castles + 4.0 * territory + 3.0 * progress) / 50.0
 
 
 def play_vs_opponent(net, opponent_factory, env_factory, n_games=20, n_sims=25, temp=1.0, size=10, gamma=0.99):
