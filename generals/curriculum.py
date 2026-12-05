@@ -1,0 +1,167 @@
+"""课程学习 Stage 1：S1–S5 战术场景的 BC 训练与可学习性验证。
+
+每个场景用「随机变体生成器 + 手写 greedy expert」造训练数据，训练策略头，
+再用留出的变体测准确率。目的：证明网络能分别学会五种基础能力，再进入完整游戏。
+
+用法（见 tests/test_curriculum.py）：
+    from generals.curriculum import learnability
+    print(learnability("s4"))
+"""
+import numpy as np
+import torch
+import torch.nn as nn
+from .engine import Env, P1, P2, EMPTY, DIRS, N_DIRS
+from .az import AZNet
+
+
+def _blank(size=5):
+    env = Env(size=size, max_turns=30)
+    env.owner[:] = EMPTY
+    env.army[:] = 0
+    env.city[:] = False
+    env.general[:] = False
+    env.turn = 0
+    env.move_seq = 0
+    env.done = False
+    env.winner = None
+    return env
+
+
+def gen(kind, rng):
+    """生成一个场景的随机变体（保持结构、随机位置和兵力）。"""
+    if kind == "s1":
+        e = _blank()
+        r, c = int(rng.integers(1, 4)), int(rng.integers(1, 4))
+        dr, dc = DIRS[int(rng.integers(4))]
+        e.owner[r, c] = P1; e.army[r, c] = int(rng.integers(5, 15)); e.general[r, c] = True
+        e.owner[r + dr, c + dc] = P2; e.army[r + dr, c + dc] = int(rng.integers(1, 4)); e.general[r + dr, c + dc] = True
+    elif kind == "s2":
+        e = _blank()
+        r, c = int(rng.integers(1, 3)), int(rng.integers(1, 3))
+        dr, dc = DIRS[int(rng.integers(4))]
+        rr, cc = r + 2 * dr, c + 2 * dc
+        if not (0 <= rr < 5 and 0 <= cc < 5):
+            return gen(kind, rng)
+        e.owner[r, c] = P1; e.army[r, c] = int(rng.integers(6, 10)); e.general[r, c] = True
+        e.owner[rr, cc] = P2; e.army[rr, cc] = int(rng.integers(1, 3)); e.general[rr, cc] = True
+    elif kind == "s3":
+        e = _blank()
+        r, c = int(rng.integers(1, 4)), int(rng.integers(1, 4))
+        dr, dc = DIRS[int(rng.integers(4))]
+        e.owner[r, c] = P1; e.army[r, c] = int(rng.integers(45, 60)); e.general[r, c] = True
+        e.city[r + dr, c + dc] = True; e.army[r + dr, c + dc] = int(rng.integers(35, 45))
+        e.owner[4, 4] = P2; e.army[4, 4] = 100; e.general[4, 4] = True
+    elif kind == "s4":
+        e = _blank()
+        r, c = int(rng.integers(1, 4)), int(rng.integers(1, 3))
+        dr, dc = DIRS[int(rng.integers(4))]
+        rr, cc = r + 2 * dr, c + 2 * dc
+        if not (0 <= rr < 5 and 0 <= cc < 5):
+            return gen(kind, rng)
+        e.owner[r, c] = P1; e.army[r, c] = int(rng.integers(15, 25)); e.general[r, c] = True
+        e.owner[r + dr, c + dc] = P1; e.army[r + dr, c + dc] = int(rng.integers(15, 25))
+        e.city[rr, cc] = True; e.army[rr, cc] = int(rng.integers(25, 35))
+        e.owner[4, 4] = P2; e.army[4, 4] = 100; e.general[4, 4] = True
+    elif kind == "s5":
+        e = _blank()
+        r, c = int(rng.integers(1, 4)), int(rng.integers(1, 4))
+        dr, dc = DIRS[int(rng.integers(4))]
+        e.owner[r, c] = P1; e.army[r, c] = int(rng.integers(5, 10)); e.general[r, c] = True
+        r2, c2 = r - dr, c - dc
+        if 0 <= r2 < 5 and 0 <= c2 < 5:
+            e.owner[r2, c2] = P1; e.army[r2, c2] = int(rng.integers(12, 18))
+        e.owner[r + dr, c + dc] = P2; e.army[r + dr, c + dc] = int(rng.integers(10, 20))
+        e.owner[4, 4] = P2; e.army[4, 4] = 1; e.general[4, 4] = True
+    else:
+        raise ValueError(kind)
+    return e
+
+
+def _target(kind, env):
+    if kind in ("s1", "s2"):
+        g = np.argwhere(env.general & (env.owner == P2))
+        return tuple(g[0]) if len(g) else None
+    if kind in ("s3", "s4"):
+        c = np.argwhere(env.city & (env.owner == EMPTY))
+        return tuple(c[0]) if len(c) else None
+    if kind == "s5":
+        g = np.argwhere(env.general & (env.owner == P1))
+        return tuple(g[0]) if len(g) else None
+    return None
+
+
+def expert_act(env, player, kind):
+    """手写 greedy expert：能吃目标就吃，否则朝目标走（曼哈顿距离）。"""
+    acts = env.legal_actions(player)
+    if not acts:
+        return None
+    n = env.size
+    t = _target(kind, env)
+    if t is None:
+        return acts[0]
+    tr, tc = t
+    for a in acts:
+        d = a % N_DIRS; s = a // N_DIRS; r, c = s // n, s % n
+        dr, dc = DIRS[d]; rr, cc = r + dr, c + dc
+        m = env.army[r, c] - 1
+        if (rr, cc) == t:
+            if kind == "s5":
+                if env.owner[rr, cc] == player:  # 增援己方将军
+                    return a
+            elif m > env.army[rr, cc]:  # 吃掉目标
+                return a
+    best, bd = None, 1e9
+    for a in acts:
+        d = a % N_DIRS; s = a // N_DIRS; r, c = s // n, s % n
+        dr, dc = DIRS[d]; rr, cc = r + dr, c + dc
+        dist = abs(rr - tr) + abs(cc - tc)
+        if dist < bd:
+            bd, best = dist, a
+    return best
+
+
+def gen_data(kind, n, rng, max_turns=15):
+    """用 greedy expert 玩 n 个变体，收集 (state, action) 训练数据。"""
+    X, y = [], []
+    for _ in range(n):
+        env = gen(kind, rng)
+        while not env.done and env.turn < max_turns:
+            p = env.current_player()
+            a = expert_act(env, p, kind) if p == P1 else None
+            if p == P1 and a is not None:
+                X.append(env.to_channels(P1))
+                y.append(a)
+            env.step_one(a)
+    if not X:
+        return np.zeros((0, 7, 5, 5), dtype=np.float32), np.zeros((0,), dtype=np.int64)
+    return np.stack(X).astype(np.float32), np.array(y, dtype=np.int64)
+
+
+def train_policy(net, X, y, epochs=12, lr=1e-3):
+    """BC：只训练策略头（交叉熵）。"""
+    opt = torch.optim.Adam(net.parameters(), lr=lr)
+    ce = nn.CrossEntropyLoss()
+    ds = torch.utils.data.TensorDataset(torch.from_numpy(X), torch.from_numpy(y))
+    dl = torch.utils.data.DataLoader(ds, batch_size=64, shuffle=True)
+    for _ in range(epochs):
+        for xb, yb in dl:
+            logits, _, _ = net(xb)
+            loss = ce(logits, yb)
+            opt.zero_grad()
+            loss.backward()
+            opt.step()
+    net.eval()
+    return net
+
+
+def learnability(kind, n_train=300, n_test=100, epochs=12, seed=0):
+    """训练并返回该场景的留出集准确率（随机基线约 0.25）。"""
+    Xtr, ytr = gen_data(kind, n_train, np.random.default_rng(seed))
+    Xte, yte = gen_data(kind, n_test, np.random.default_rng(seed + 999))
+    net = train_policy(AZNet(size=5), Xtr, ytr, epochs=epochs)
+    with torch.no_grad():
+        logits, _, _ = net(torch.from_numpy(Xte))
+    return float((logits.argmax(1).numpy() == yte).mean())
+
+
+ALL = ["s1", "s2", "s3", "s4", "s5"]

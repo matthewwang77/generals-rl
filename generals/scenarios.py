@@ -47,12 +47,12 @@ def s3_capture_castle():
 
 
 def s4_gather_and_capture_castle():
-    """S4：集结散兵再攻占城堡（兵分三处，需先合并再打 40 兵城堡）。成功 = P1 占下城堡。"""
+    """S4：集结散兵再攻占城堡（三股兵在一条线上，需先合并成 >30 兵再打城堡）。"""
     env = _blank()
-    env.owner[1, 1] = P1; env.army[1, 1] = 3; env.general[1, 1] = True
-    env.owner[1, 2] = P1; env.army[1, 2] = 12
-    env.owner[2, 1] = P1; env.army[2, 1] = 12
-    env.city[2, 2] = True; env.army[2, 2] = 40  # 中立城堡
+    env.owner[1, 1] = P1; env.army[1, 1] = 20; env.general[1, 1] = True
+    env.owner[1, 2] = P1; env.army[1, 2] = 20
+    env.owner[1, 3] = P1; env.army[1, 3] = 20
+    env.city[1, 4] = True; env.army[1, 4] = 30  # 中立城堡：单股 20 打不过，需合并
     env.owner[4, 4] = P2; env.army[4, 4] = 100; env.general[4, 4] = True
     return env
 
