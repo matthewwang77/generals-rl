@@ -164,4 +164,38 @@ def learnability(kind, n_train=300, n_test=100, epochs=12, seed=0):
     return float((logits.argmax(1).numpy() == yte).mean())
 
 
+def evaluate(net, kind, n_test=100, seed=0):
+    """给定网络，测它在某个场景的留出集准确率。"""
+    Xte, yte = gen_data(kind, n_test, np.random.default_rng(seed))
+    if len(yte) == 0:
+        return 1.0
+    with torch.no_grad():
+        logits, _, _ = net(torch.from_numpy(Xte))
+    return float((logits.argmax(1).numpy() == yte).mean())
+
+
+def train_curriculum(rounds=4, per_round=250, epochs=8, seed=0):
+    """混合训练 + Prioritized Scenario Sampling。
+
+    每轮按权重从各场景采样生成混合数据 → 训练 → 测每场景准确率 → 把弱场景
+    （准确率低）的采样权重调高，下一轮多喂它。返回 (网络, 每轮准确率历史)。"""
+    net = AZNet(size=5)
+    weights = {k: 1.0 for k in ALL}
+    history = []
+    for r in range(rounds):
+        total_w = sum(weights.values())
+        Xs, ys = [], []
+        for k in ALL:
+            n = max(20, int(per_round * weights[k] / total_w))
+            Xk, yk = gen_data(k, n, np.random.default_rng(seed + r * 1000))
+            Xs.append(Xk); ys.append(yk)
+        X = np.concatenate(Xs); y = np.concatenate(ys)
+        net = train_policy(net, X, y, epochs=epochs)
+        accs = {k: evaluate(net, k, n_test=80, seed=seed + r * 1000 + 7) for k in ALL}
+        # 弱场景（低准确率）获得更高采样权重；floor 0.1 防止完全被忽略
+        weights = {k: max(0.1, 1.0 - accs[k]) for k in ALL}
+        history.append(accs)
+    return net, history
+
+
 ALL = ["s1", "s2", "s3", "s4", "s5"]
