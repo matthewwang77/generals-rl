@@ -8,9 +8,11 @@ from generals import az
 def test_aznet_forward_shapes():
     net = AZNet(size=10)
     x = torch.zeros(2, 7, 10, 10)
-    policy, value = net(x)
+    policy, win, adv = net(x)
     assert policy.shape == (2, 400)
-    assert value.shape == (2,)  # 线性价值头（密集回报），不再限制在 [-1,1]
+    assert win.shape == (2,)     # tanh → [-1, 1]
+    assert adv.shape == (2,)     # 线性优势头（可任意值）
+    assert float(win.detach().abs().max()) <= 1.0
 
 
 def test_mcts_returns_valid_policy():
@@ -88,7 +90,7 @@ def test_self_play_and_train():
     env_factory = lambda: Env(size=10, seed=0, max_turns=25)
     examples = az.self_play(net, env_factory, n_games=1, n_sims=3, size=10)
     assert len(examples) > 0
-    for ch, p, z in examples:
+    for ch, p, z, adv in examples:
         assert ch.shape == (7, 10, 10)
         assert p.shape == (400,)
         assert -1.0 <= z <= 1.0
