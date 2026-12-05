@@ -7,6 +7,7 @@
 运行：python -m generals.experiments [fsp|ablation|imitation|all]
 """
 import numpy as np
+import torch
 from .engine import Env, P1, P2, EMPTY, DIRS, N_DIRS
 from .az import AZNet, AZAgent, warm_start, MCTS, sample_action
 from .bots import PassBot
@@ -138,10 +139,46 @@ def run_imitation_vs_success(n_train=300, n_test=100, n_trials=100, epochs=12, s
     return results
 
 
+def run_goal_conditioned(n_train=400, epochs=15, n_games=8, threshold=20):
+    """目标条件化策略：网络学会「朝给定目标走」，脚本给子目标序列，看能否赢。
+
+    回答：执行能力够不够（朝目标走 99%+），以及给了目标序列后能不能赢。
+    """
+    from .goal import GoalNet, gen_goal_data, train_goal_policy, goal_agent_factory
+    from .bots import PassBot
+
+    print("=== Goal-Conditioned Policy (5×5 vs pass) ===")
+    X, y = gen_goal_data(n=n_train, seed=0)
+    net = train_goal_policy(GoalNet(size=5), X, y, epochs=epochs)
+    # 留出集执行准确率
+    from .goal import to_goal_channels
+    Xte, yte = gen_goal_data(n=100, seed=999)
+    with torch.no_grad():
+        logits = net(torch.from_numpy(Xte))
+    acc = float((logits.argmax(1).numpy() == yte).mean())
+    print(f"  目标条件化执行准确率 = {acc:.3f}")
+
+    agent = goal_agent_factory(net, threshold=threshold)
+    wins = draws = castles = 0
+    for g in range(n_games):
+        env = Env(size=5, seed=g, max_turns=80)
+        opp = PassBot()
+        while not env.done:
+            p = env.current_player()
+            a = agent(env, p) if p == P1 else opp.act(env, p)
+            env.step_one(a)
+        wins += env.winner == P1
+        draws += env.winner is None
+        castles += int(((env.owner == P1) & env.city).sum())
+    print(f"  脚本策略 + 目标网络 vs pass: win={wins} draw={draws} 城堡={castles/n_games:.2f}")
+    return {"exec_accuracy": acc, "win": wins, "draw": draws, "castles": castles / n_games}
+
+
 ALL_EXPERIMENTS = {
     "fsp": run_fixed_strategic_plan,
     "ablation": run_value_mix_ablation,
     "imitation": run_imitation_vs_success,
+    "goal": run_goal_conditioned,
 }
 
 
