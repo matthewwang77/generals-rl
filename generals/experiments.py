@@ -294,6 +294,36 @@ def run_reward_ablation(n_seeds=5, n_episodes=150, n_games=30, hold=10,
     return results
 
 
+def run_strategic_oracle(n_episodes=150, n_games=50, hold=10):
+    """Strategic Oracle Experiment：区分「高层战略选择」vs「低层执行」的瓶颈。
+
+    A Learned HRL + GoalNet ／ C 动态 Oracle + GoalNet ／ D 手写 BaselineBot。
+    若 C 赢而 A 不赢 → 瓶颈在高层选择；若 C 也赢不了 → 瓶颈在低层/表示。
+    """
+    from .eval import evaluate_tiers, baseline_agent_factory
+    from .goal import GoalNet, gen_goal_data, train_goal_policy
+    from .hrl import HighLevelNet, train_high_level, hrl_agent_factory
+    from .oracle import oracle_agent_factory
+
+    _seed_everything(0)
+    X, y = gen_goal_data(n=300, seed=0)
+    net_l = train_goal_policy(GoalNet(size=5), X, y, epochs=15)
+
+    print("=== D 手写 BaselineBot（黄金标准）===")
+    evaluate_tiers(baseline_agent_factory(seed=0), n_games=n_games, size=5, max_turns=80)
+
+    print("=== C 动态 Oracle + GoalNet ===")
+    evaluate_tiers(oracle_agent_factory(net_l), n_games=n_games, size=5, max_turns=80)
+
+    print("=== A Learned HRL + GoalNet ===")
+    net_h = HighLevelNet(size=5)
+    env_factory = lambda s: Env(size=5, seed=s, max_turns=80)
+    train_high_level(net_h, net_l, env_factory, n_episodes=n_episodes, hold=hold,
+                     terminal_scale=0.0, objective_scale=0.0)
+    return evaluate_tiers(hrl_agent_factory(net_h, net_l, hold),
+                          n_games=n_games, size=5, max_turns=80)
+
+
 ALL_EXPERIMENTS = {
     "fsp": run_fixed_strategic_plan,
     "ablation": run_value_mix_ablation,
@@ -303,6 +333,7 @@ ALL_EXPERIMENTS = {
     "temporal": run_temporal_ablation,
     "eval": run_eval_tiers,
     "reward": run_reward_ablation,
+    "oracle": run_strategic_oracle,
 }
 
 
