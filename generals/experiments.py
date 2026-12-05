@@ -247,10 +247,11 @@ def run_eval_tiers(n_games=50, n_episodes=150, hold=10):
 
 
 def run_reward_ablation(n_seeds=5, n_episodes=150, n_games=30, hold=10,
-                        variants=(("R0 ΔΦ only", 0.0), ("R1 ΔΦ+terminal", 100.0))):
-    """多种子重复的奖励消融：R0 vs R1，配对比较（同 seed 下同网络初始化）。
+                        variants=(("R0 ΔΦ only", 0.0, 0.0),
+                                  ("R3 ΔΦ+objective", 0.0, 1.0))):
+    """多种子重复的奖励消融（配对比较，同 seed 下同网络初始化）。
 
-    回答（Problem 2 R1）：终局奖励是否不足。用均值 ± 标准差消除训练方差。
+    variants = (名称, terminal_scale, objective_scale)。回答 Problem 2：哪项奖励有效。
     """
     from .eval import evaluate
     from .bots import PassBot, RandomBot, BaselineBot
@@ -264,19 +265,20 @@ def run_reward_ablation(n_seeds=5, n_episodes=150, n_games=30, hold=10,
              "L2 RandomBot": (lambda: RandomBot(seed=1)),
              "L3 BaselineBot": (lambda: BaselineBot(seed=1))}
 
-    results = {name: {t: [] for t in tiers} for name, _ in variants}
+    results = {name: {t: [] for t in tiers} for name, _, _ in variants}
     for seed in range(n_seeds):
-        for name, terminal_scale in variants:
-            torch.manual_seed(seed)   # 同 seed 下 R0/R1 高层网络初始化相同（配对）
+        for name, terminal_scale, objective_scale in variants:
+            torch.manual_seed(seed)   # 同 seed 下各变体高层网络初始化相同（配对）
             net_h = HighLevelNet(size=5)
             train_high_level(net_h, net_l, env_factory, n_episodes=n_episodes,
-                             hold=hold, terminal_scale=terminal_scale, seed=seed)
+                             hold=hold, terminal_scale=terminal_scale,
+                             objective_scale=objective_scale, seed=seed)
             agent_factory = hrl_agent_factory(net_h, net_l, hold)
             for tname, opp in tiers.items():
                 r = evaluate(agent_factory, opp, n_games=n_games, size=5, max_turns=80)
                 results[name][tname].append(r["win"])
 
-    for name, _ in variants:
+    for name, _, _ in variants:
         print(f"--- {name}（{n_seeds} 个种子）---")
         for tname in tiers:
             vals = np.array(results[name][tname])

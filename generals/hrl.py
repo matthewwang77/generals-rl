@@ -69,16 +69,52 @@ def sample_intent(net_h, env, p, rng):
     return int(rng.choice(N_INTENTS, p=probs)), probs
 
 
-def rollout(net_h, net_l, env, gamma=0.99, hold=1, terminal_scale=100.0, rng=None):
-    """玩一局。hold = 高层意图持续多少步；terminal_scale = 终局奖励强度（0=纯 ΔΦ）。
+def _metrics(env, p):
+    """高层奖励用的状态指标：城堡数/最大一股兵/领地数/离敌将军最小距离。"""
+    from .engine import P2
+    mine = env.owner == p
+    enemy = P1 if p == P2 else P2
+    g = np.argwhere(env.general & (env.owner == enemy))
+    my = np.argwhere(mine)
+    dist = (min(abs(r - g[0][0]) + abs(c - g[0][1]) for r, c in my)
+            if len(g) and len(my) else 2 * env.size)
+    return {
+        "castles": int((mine & env.city).sum()),
+        "biggest": int(env.army[mine].max()) if mine.any() else 0,
+        "territory": int(mine.sum()),
+        "dist": dist,
+    }
+
+
+def _objective_reward(env, p, intent, prev_metrics, scale):
+    """目标完成奖励：当前意图的指标相对上一轮改善时给分（Φ 漏掉的部分，尤其集结）。"""
+    if scale <= 0.0:
+        return 0.0, prev_metrics
+    m = _metrics(env, p)
+    r = 0.0
+    if intent == "castle" and m["castles"] > prev_metrics["castles"]:
+        r += 1.0            # 占下一座城堡
+    elif intent == "gather" and m["biggest"] > prev_metrics["biggest"]:
+        r += 0.3            # 最大一股兵变大（真正集结了）
+    elif intent == "attack" and m["dist"] < prev_metrics["dist"]:
+        r += 0.3            # 朝敌将军推进
+    elif intent == "expand" and m["territory"] > prev_metrics["territory"]:
+        r += 0.1            # 吃下免费领地
+    return scale * r, m
+
+
+def rollout(net_h, net_l, env, gamma=0.99, hold=1, terminal_scale=100.0,
+            objective_scale=0.0, rng=None):
+    """玩一局。hold=意图持续步数；terminal_scale=终局奖励；objective_scale=目标完成奖励。
 
     返回 (状态, 意图索引, 意图概率, 折现回报) 列表。每个意图的回报 = 它持续期间
-    Φ 增量的折现和（+ 若期间终局，加 terminal_scale × 胜负）。
+    (Φ 增量 + 目标完成奖励) 的折现和（+ 若期间终局，加 terminal_scale × 胜负）。
     """
     from .bots import PassBot
     opp = PassBot()
     episodes = []
     prev = _score(env, P1)
+    prev_metrics = _metrics(env, P1)
     sel = None           # (channels, idx, prob) 当前打开的 option
     opt_rewards = []     # 当前 option 累计的每步奖励
     rng = rng or np.random.default_rng()
@@ -94,8 +130,11 @@ def rollout(net_h, net_l, env, gamma=0.99, hold=1, terminal_scale=100.0, rng=Non
         else:
             env.step_one(opp.act(env, P2))
             cur = _score(env, P1)
-            opt_rewards.append(cur - prev)
+            delta = cur - prev
             prev = cur
+            obj, prev_metrics = _objective_reward(env, P1, INTENTS[sel[1]], prev_metrics,
+                                                  objective_scale)
+            opt_rewards.append(delta + obj)
             if sel is not None and len(opt_rewards) >= hold:
                 G = 0.0
                 for r in reversed(opt_rewards):
@@ -120,11 +159,10 @@ def rollout(net_h, net_l, env, gamma=0.99, hold=1, terminal_scale=100.0, rng=Non
 
 
 def train_high_level(net_h, net_l, env_factory, n_episodes=200, lr=1e-3, gamma=0.99,
-                     hold=1, terminal_scale=100.0, seed=0):
+                     hold=1, terminal_scale=100.0, objective_scale=0.0, seed=0):
     """REINFORCE 训练高层策略（低层固定）。env_factory(seed) 需按 seed 建局。
 
-    seed 控制：torch/numpy 随机种子 + 每局环境种子 seed*10000+ep，保证可复现、
-    可做多种子重复。
+    seed 控制：torch/numpy 随机种子 + 每局环境种子 seed*10000+ep，保证可复现。
     """
     torch.manual_seed(seed)
     np.random.seed(seed)
@@ -133,7 +171,8 @@ def train_high_level(net_h, net_l, env_factory, n_episodes=200, lr=1e-3, gamma=0
     wins = 0
     for ep in range(n_episodes):
         env = env_factory(seed * 10000 + ep)
-        episodes, winner = rollout(net_h, net_l, env, gamma, hold, terminal_scale, rng)
+        episodes, winner = rollout(net_h, net_l, env, gamma, hold, terminal_scale,
+                                   objective_scale, rng)
         wins += winner == P1
         X = np.stack([e[0] for e in episodes]).astype(np.float32)
         idxs = np.array([e[1] for e in episodes], dtype=np.int64)
