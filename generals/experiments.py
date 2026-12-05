@@ -187,7 +187,7 @@ def run_hrl(n_episodes=200, n_games=8):
     net_l = train_goal_policy(GoalNet(size=5), X, y, epochs=15)
 
     net_h = HighLevelNet(size=5)
-    env_factory = lambda: Env(size=5, seed=np.random.randint(0, 100000), max_turns=80)
+    env_factory = lambda s: Env(size=5, seed=s, max_turns=80)
     net_h, train_rate = train_high_level(net_h, net_l, env_factory, n_episodes=n_episodes)
     print(f"  训练期采样胜率 = {train_rate:.3f}")
 
@@ -211,7 +211,7 @@ def run_temporal_ablation(holds=(1, 5, 10, 20), n_episodes=150, n_games=20):
     results = {}
     for hold in holds:
         net_h = HighLevelNet(size=5)
-        env_factory = lambda: Env(size=5, seed=np.random.randint(0, 100000), max_turns=80)
+        env_factory = lambda s: Env(size=5, seed=s, max_turns=80)
         _, train_rate = train_high_level(net_h, net_l, env_factory,
                                           n_episodes=n_episodes, hold=hold)
         rate = eval_high_level(net_h, net_l, lambda: Env(size=5, seed=0, max_turns=80),
@@ -240,33 +240,47 @@ def run_eval_tiers(n_games=50, n_episodes=150, hold=10):
     X, y = gen_goal_data(n=300, seed=0)
     net_l = train_goal_policy(GoalNet(size=5), X, y, epochs=15)
     net_h = HighLevelNet(size=5)
-    env_factory = lambda: Env(size=5, seed=np.random.randint(0, 100000), max_turns=80)
+    env_factory = lambda s: Env(size=5, seed=s, max_turns=80)
     train_high_level(net_h, net_l, env_factory, n_episodes=n_episodes, hold=hold)
     print("HRL 智能体（高层学意图 + 低层执行）：")
     return evaluate_tiers(hrl_agent_factory(net_h, net_l, hold), n_games=n_games, size=5, max_turns=80)
 
 
-def run_reward_ablation(variants=(("R0 ΔΦ only", 0.0), ("R1 ΔΦ+terminal", 100.0)),
-                        n_episodes=150, n_games=40, hold=10):
-    """奖励消融：R0（纯 ΔΦ）vs R1（ΔΦ + 终局），同种子同评估框架比较。
+def run_reward_ablation(n_seeds=5, n_episodes=150, n_games=30, hold=10,
+                        variants=(("R0 ΔΦ only", 0.0), ("R1 ΔΦ+terminal", 100.0))):
+    """多种子重复的奖励消融：R0 vs R1，配对比较（同 seed 下同网络初始化）。
 
-    回答（Problem 2 R1）：终局奖励是否不足。
+    回答（Problem 2 R1）：终局奖励是否不足。用均值 ± 标准差消除训练方差。
     """
-    from .eval import evaluate_tiers
+    from .eval import evaluate
+    from .bots import PassBot, RandomBot, BaselineBot
     from .goal import GoalNet, gen_goal_data, train_goal_policy
     from .hrl import HighLevelNet, train_high_level, hrl_agent_factory
 
     X, y = gen_goal_data(n=300, seed=0)
     net_l = train_goal_policy(GoalNet(size=5), X, y, epochs=15)
-    results = {}
-    for name, terminal_scale in variants:
-        net_h = HighLevelNet(size=5)
-        env_factory = lambda: Env(size=5, seed=np.random.randint(0, 100000), max_turns=80)
-        train_high_level(net_h, net_l, env_factory, n_episodes=n_episodes,
-                         hold=hold, terminal_scale=terminal_scale)
-        print(f"--- {name}（terminal_scale={terminal_scale}）---")
-        results[name] = evaluate_tiers(hrl_agent_factory(net_h, net_l, hold),
-                                       n_games=n_games, size=5, max_turns=80)
+    env_factory = lambda s: Env(size=5, seed=s, max_turns=80)
+    tiers = {"L1 PassBot": (lambda: PassBot()),
+             "L2 RandomBot": (lambda: RandomBot(seed=1)),
+             "L3 BaselineBot": (lambda: BaselineBot(seed=1))}
+
+    results = {name: {t: [] for t in tiers} for name, _ in variants}
+    for seed in range(n_seeds):
+        for name, terminal_scale in variants:
+            torch.manual_seed(seed)   # 同 seed 下 R0/R1 高层网络初始化相同（配对）
+            net_h = HighLevelNet(size=5)
+            train_high_level(net_h, net_l, env_factory, n_episodes=n_episodes,
+                             hold=hold, terminal_scale=terminal_scale, seed=seed)
+            agent_factory = hrl_agent_factory(net_h, net_l, hold)
+            for tname, opp in tiers.items():
+                r = evaluate(agent_factory, opp, n_games=n_games, size=5, max_turns=80)
+                results[name][tname].append(r["win"])
+
+    for name, _ in variants:
+        print(f"--- {name}（{n_seeds} 个种子）---")
+        for tname in tiers:
+            vals = np.array(results[name][tname])
+            print(f"  {tname:12s} win {vals.mean():.3f} ± {vals.std():.3f}")
     return results
 
 

@@ -69,7 +69,7 @@ def sample_intent(net_h, env, p, rng):
     return int(rng.choice(N_INTENTS, p=probs)), probs
 
 
-def rollout(net_h, net_l, env, gamma=0.99, hold=1, terminal_scale=100.0):
+def rollout(net_h, net_l, env, gamma=0.99, hold=1, terminal_scale=100.0, rng=None):
     """玩一局。hold = 高层意图持续多少步；terminal_scale = 终局奖励强度（0=纯 ΔΦ）。
 
     返回 (状态, 意图索引, 意图概率, 折现回报) 列表。每个意图的回报 = 它持续期间
@@ -81,7 +81,7 @@ def rollout(net_h, net_l, env, gamma=0.99, hold=1, terminal_scale=100.0):
     prev = _score(env, P1)
     sel = None           # (channels, idx, prob) 当前打开的 option
     opt_rewards = []     # 当前 option 累计的每步奖励
-    rng = np.random.default_rng()
+    rng = rng or np.random.default_rng()
     while not env.done:
         p = env.current_player()
         if p == P1:
@@ -120,13 +120,20 @@ def rollout(net_h, net_l, env, gamma=0.99, hold=1, terminal_scale=100.0):
 
 
 def train_high_level(net_h, net_l, env_factory, n_episodes=200, lr=1e-3, gamma=0.99,
-                     hold=1, terminal_scale=100.0):
-    """REINFORCE 训练高层策略（低层固定）。"""
+                     hold=1, terminal_scale=100.0, seed=0):
+    """REINFORCE 训练高层策略（低层固定）。env_factory(seed) 需按 seed 建局。
+
+    seed 控制：torch/numpy 随机种子 + 每局环境种子 seed*10000+ep，保证可复现、
+    可做多种子重复。
+    """
+    torch.manual_seed(seed)
+    np.random.seed(seed)
+    rng = np.random.default_rng(seed)
     opt = torch.optim.Adam(net_h.parameters(), lr=lr)
     wins = 0
     for ep in range(n_episodes):
-        env = env_factory()
-        episodes, winner = rollout(net_h, net_l, env, gamma, hold, terminal_scale)
+        env = env_factory(seed * 10000 + ep)
+        episodes, winner = rollout(net_h, net_l, env, gamma, hold, terminal_scale, rng)
         wins += winner == P1
         X = np.stack([e[0] for e in episodes]).astype(np.float32)
         idxs = np.array([e[1] for e in episodes], dtype=np.int64)
