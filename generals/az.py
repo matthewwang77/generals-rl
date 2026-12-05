@@ -82,7 +82,8 @@ class MCTS:
             p = node.P[a]
             if a in node.children:
                 child = node.children[a]
-                q = child.W / child.N if child.N > 0 else 0.0
+                # child.W 存的是「子节点玩家(对方)视角」的价值，取负才是当前玩家视角
+                q = -child.W / child.N if child.N > 0 else 0.0
                 u = q + self.c_puct * p * sqrtN / (1 + child.N)
             else:
                 u = self.c_puct * p * sqrtN

@@ -1,7 +1,7 @@
 import numpy as np
 import torch
 from generals.az import AZNet, MCTS
-from generals.engine import Env, P1
+from generals.engine import Env, P1, P2, EMPTY
 from generals import az
 
 
@@ -28,6 +28,30 @@ def test_mcts_returns_valid_policy():
     for a in range(400):
         if a not in legal:
             assert probs[a] == 0.0
+
+
+def test_mcts_prefers_winning_move():
+    """MCTS 应该给「一步吃将军」的走法最高访问概率（验证价值符号约定）。"""
+    net = AZNet(size=10)
+    mcts = MCTS(net, n_sims=30, size=10)
+    env = Env(size=10, seed=0)
+    env.owner[:] = EMPTY
+    env.army[:] = 0
+    env.city[:] = False
+    env.general[:] = False
+    env.owner[1, 1] = P1
+    env.army[1, 1] = 20
+    env.general[1, 1] = True
+    env.owner[1, 2] = P2
+    env.army[1, 2] = 1
+    env.general[1, 2] = True
+    env.turn = 0
+    env.move_seq = 0
+    env.done = False
+    env.winner = None
+    probs = mcts.search(env)
+    win_action = (1 * 10 + 1) * 4 + 3  # (1,1) 往右 = 方向 3 (right)
+    assert probs[win_action] == probs.max()
 
 
 def test_self_play_and_train():
