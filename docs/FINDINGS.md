@@ -13,7 +13,7 @@
 | **v0 行为克隆** | 数据集 / CNN / 训练 / DAgger / winning-move override |
 | **v1 AlphaZero** | 价值头、MCTS、自对弈、对抗训练、课程学习、断点续训 |
 
-38 个测试全绿，代码在 GitHub（私有）：`matthewwang77/generals-rl`。
+48 个测试全绿，代码在 GitHub（私有）：`matthewwang77/generals-rl`。
 
 ## 二、发现 1：行为克隆的「误差复利」
 
@@ -39,16 +39,23 @@
 
 ## 四、破局方向（下一步）
 
-**密集奖励（dense reward）**：不再「终局给一次奖励」，而是**每一步给奖励**：
-- 占一格 +0.1、占一座城堡 +1、离敌方将军近一步 +0.2、吃掉将军 +10、输掉 −10。
+（此节已随 v1 进展更新，详见 `docs/PROGRESS.md` 的诊断链。）
 
-这样网络每步都有「该往哪走」的梯度信号，不需要等 100 回合后的一次性胜负。实现上从 AlphaZero（终局价值）换成 PPO/A2C 那类带密集奖励的策略梯度方法。
+v1 之后的探索：修了 4 个正确性 bug（MCTS 符号、奖励泄漏、value 冷启动、振荡），
+把价值头改成 Dual-Head（win 头 + adv 头分离），并做了 S1–S5 课程学习。结果：
+**局部战术网络都能学会**（模仿 95–100%），但**完整游戏仍 0 胜**。
+
+经 Fixed Strategic Plan 实验定位（见 `generals/experiments.py`），真瓶颈不是「发现不了
+目标」，而是**「扇形扩张 → 集结散兵 → 择时总攻」这套有时间顺序的多阶段协调**——静态
+价值函数表达不了，浅层 MCTS 也搜不到。下一步方向是目标条件化策略 / N-step / PBRS，
+以及换掉病态的 pass bot。
 
 ## 五、怎么跑
 
 ```bash
 pip install -r requirements.txt
-python3 -m pytest -q                                    # 38 测试
+python3 -m pytest -q                                    # 48 测试
 python3 -m generals.cli play --seed 0 --replay out.jsonl # 打一局（浏览器看 viewer/replay.html）
 python3 -m generals.cli az_train --mode vs_baseline ...  # RL 训练
+python3 -m generals.experiments fsp                      # 诊断实验
 ```

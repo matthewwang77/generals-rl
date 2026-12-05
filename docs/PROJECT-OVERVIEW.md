@@ -38,7 +38,7 @@
 - **语言**：Python 3
 - **数值计算**：NumPy（棋盘状态用数组表示）
 - **机器学习**：PyTorch（卷积神经网络）
-- **测试**：pytest（38 个测试覆盖规则正确性）
+- **测试**：pytest（48 个测试覆盖规则正确性）
 
 ## 项目亮点
 
@@ -72,5 +72,9 @@
 - AI：`generals/bots.py`
 - 强化学习：`generals/az.py`（价值网络、MCTS、自对弈、训练）
 - 行为克隆：`generals/bc.py`
+- 战术场景：`generals/scenarios.py`（S1–S5）
+- 课程学习：`generals/curriculum.py`
+- 诊断实验：`generals/experiments.py`
 - 回放器：`viewer/replay.html`
-- 测试：`tests/`（38 个测试）
+- 进度与诊断：`docs/PROGRESS.md`
+- 测试：`tests/`（48 个测试）

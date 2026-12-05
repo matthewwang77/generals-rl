@@ -1,0 +1,155 @@
+"""可复现的诊断实验。每个实验明确回答一个问题，不做「改一坨跑一次」的混沌实验。
+
+- run_fixed_strategic_plan  → 瓶颈是「战略发现」还是「战略执行」？
+- run_value_mix_ablation   → MCTS 的 win+λ*adv 混合尺度是否失衡？
+- run_imitation_vs_success → S1–S5 是「会模仿」还是「真会做」？
+
+运行：python -m generals.experiments [fsp|ablation|imitation|all]
+"""
+import numpy as np
+from .engine import Env, P1, P2, EMPTY, DIRS, N_DIRS
+from .az import AZNet, AZAgent, warm_start, MCTS, sample_action
+from .bots import PassBot
+from .curriculum import gen_data, train_policy, evaluate, task_success_rate, ALL
+
+
+# ---------- 执行器（greedy，近似网络学到的专家动作） ----------
+
+def _greedy_toward(env, p, target):
+    """朝 target 走，能吃就吃。"""
+    acts = env.legal_actions(p)
+    if not acts:
+        return None
+    n, tr, tc = env.size, target[0], target[1]
+    for a in acts:
+        d = a % N_DIRS; s = a // N_DIRS; r, c = s // n, s % n
+        dr, dc = DIRS[d]; rr, cc = r + dr, c + dc
+        m = env.army[r, c] - 1
+        if (rr, cc) == target and m > env.army[rr, cc]:
+            return a
+    best, bd = None, 1e9
+    for a in acts:
+        d = a % N_DIRS; s = a // N_DIRS; r, c = s // n, s % n
+        dr, dc = DIRS[d]; rr, cc = r + dr, c + dc
+        dist = abs(rr - tr) + abs(cc - tc)
+        if dist < bd:
+            bd, best = dist, a
+    return best
+
+
+def _agent_b(env, p, threshold=None):
+    """人类策略：先占最近的城堡，再打敌方将军。threshold 给定时攒够再进攻。"""
+    mine = [tuple(x) for x in np.argwhere(env.owner == p)]
+    if not mine:
+        return None
+    castles = [tuple(x) for x in np.argwhere(env.city & (env.owner == EMPTY))]
+    if castles:
+        target = min(castles, key=lambda t: min(abs(r - t[0]) + abs(c - t[1]) for r, c in mine))
+        return _greedy_toward(env, p, target)
+    if threshold is not None and int(env.army[env.owner == p].max()) < threshold:
+        return None  # 攒兵
+    g = np.argwhere(env.general & (env.owner == P2))
+    if not len(g):
+        return None
+    return _greedy_toward(env, p, tuple(g[0]))
+
+
+# ---------- 通用评估 ----------
+
+def _eval(agent_fn, n_games=8, size=5, max_turns=60):
+    """让 P1 用 agent_fn 打 pass bot，返回 win/draw/loss/平均城堡数。"""
+    wins = draws = losses = castles = 0
+    for g in range(n_games):
+        env = Env(size=size, seed=g, max_turns=max_turns)
+        opp = PassBot()
+        while not env.done:
+            p = env.current_player()
+            a = agent_fn(env, p) if p == P1 else opp.act(env, p)
+            env.step_one(a)
+        wins += env.winner == P1
+        draws += env.winner is None
+        losses += env.winner == P2
+        castles += int(((env.owner == P1) & env.city).sum())
+    return {"win": wins, "draw": draws, "loss": losses, "castles": castles / n_games}
+
+
+# ---------- 实验一：Fixed Strategic Plan ----------
+
+def run_fixed_strategic_plan(n_games=8, size=5, warm_games=40, warm_epochs=6, n_sims=50):
+    """A(全 AI) vs B(人类战略+greedy 执行) vs B2(攒够再打)。
+
+    回答：完整游戏卡在「发现不了战略」还是「执行不了战略」。
+    """
+    print("=== Fixed Strategic Plan (5×5 vs pass) ===")
+    net = warm_start(AZNet(size=size), lambda: Env(size=size, seed=0, max_turns=60),
+                     games=warm_games, epochs=warm_epochs, size=size)
+    agent_a = AZAgent(net, n_sims=n_sims, temp=0, size=size)
+    results = {
+        "A  full AI (MCTS+网络)": _eval(lambda e, p: agent_a.act(e, p), n_games, size),
+        "B  human strategy":       _eval(lambda e, p: _agent_b(e, p), n_games, size),
+        "B2 accumulate→attack":    _eval(lambda e, p: _agent_b(e, p, threshold=25), n_games, size),
+    }
+    for name, r in results.items():
+        print(f"  {name:24s} win={r['win']} draw={r['draw']} loss={r['loss']} 城堡={r['castles']:.2f}")
+    return results
+
+
+# ---------- 实验二：Value Mix 消融 ----------
+
+def run_value_mix_ablation(mixes=(0.0, 0.05, 0.1, 0.3), n_games=8, size=5,
+                           warm_games=40, warm_epochs=6, n_sims=50):
+    """MCTS 叶节点估值 = win + λ*adv，扫 λ 看胜率/城堡数是否变化。
+
+    回答：win 和 adv 的混合尺度是否失衡。
+    """
+    print("=== Value Mix Ablation ===")
+    net = warm_start(AZNet(size=size), lambda: Env(size=size, seed=0, max_turns=60),
+                     games=warm_games, epochs=warm_epochs, size=size)
+    results = {}
+    for mix in mixes:
+        mcts = MCTS(net, n_sims=n_sims, size=size, value_mix=mix)
+        def act(env, p, _mcts=mcts):
+            probs = _mcts.search(env)
+            return sample_action(probs, 0.0) if probs is not None else None
+        r = _eval(act, n_games, size)
+        results[mix] = r
+        print(f"  value_mix={mix:.2f}: win={r['win']} draw={r['draw']} 城堡={r['castles']:.2f}")
+    return results
+
+
+# ---------- 实验三：模仿 vs 任务成功 ----------
+
+def run_imitation_vs_success(n_train=300, n_test=100, n_trials=100, epochs=12, seed=0):
+    """对每个场景训练策略头，报告模仿准确率 vs 任务成功率。
+
+    回答：网络是「会模仿专家」还是「真会完成任务」。
+    """
+    print("=== Imitation vs Task Success (S1–S5) ===")
+    print(f"  {'场景':6s} {'模仿':>6s} {'任务成功':>8s}")
+    results = {}
+    for k in ALL:
+        rng = np.random.default_rng(seed)
+        X, y = gen_data(k, n_train, rng)
+        net = train_policy(AZNet(size=5), X, y, epochs=epochs)
+        acc = evaluate(net, k, n_test=n_test, seed=seed + 999)
+        succ = task_success_rate(k, net, n_trials=n_trials, seed=seed)
+        results[k] = {"imitation": acc, "success": succ}
+        print(f"  {k:6s} {acc:6.2f} {succ:8.2f}")
+    return results
+
+
+ALL_EXPERIMENTS = {
+    "fsp": run_fixed_strategic_plan,
+    "ablation": run_value_mix_ablation,
+    "imitation": run_imitation_vs_success,
+}
+
+
+if __name__ == "__main__":
+    import sys
+    which = sys.argv[1] if len(sys.argv) > 1 else "all"
+    if which == "all":
+        for fn in ALL_EXPERIMENTS.values():
+            fn()
+    else:
+        ALL_EXPERIMENTS[which]()
