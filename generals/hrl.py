@@ -146,6 +146,32 @@ def train_high_level(net_h, net_l, env_factory, n_episodes=200, lr=1e-3, gamma=0
     return net_h, wins / n_episodes
 
 
+class HRLAgent:
+    """高层策略 + 低层执行的智能体（每局新建，避免状态跨局）。"""
+
+    def __init__(self, net_h, net_l, hold=1, seed=0):
+        self.net_h = net_h
+        self.net_l = net_l
+        self.hold = hold
+        self.rng = np.random.default_rng(seed)
+        self.sel = None
+        self.steps = hold  # 强制首次选择
+
+    def act(self, env, p):
+        if self.steps >= self.hold:
+            idx, _ = sample_intent(self.net_h, env, p, self.rng)
+            self.sel = idx
+            self.steps = 0
+        self.steps += 1
+        tile = intent_to_tile(env, p, INTENTS[self.sel])
+        return goal_act(self.net_l, env, p, tile)
+
+
+def hrl_agent_factory(net_h, net_l, hold=1, seed=0):
+    """返回「每局新建」的工厂（供评估框架用）。"""
+    return lambda: HRLAgent(net_h, net_l, hold=hold, seed=seed)
+
+
 def eval_high_level(net_h, net_l, env_factory, n_games=20, hold=1):
     """评估：高层策略 + 低层执行 vs pass 的胜率（hold = 意图持续步数）。"""
     from .bots import PassBot

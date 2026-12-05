@@ -221,6 +221,31 @@ def run_temporal_ablation(holds=(1, 5, 10, 20), n_episodes=150, n_games=20):
     return results
 
 
+def run_eval_tiers(n_games=50, n_episodes=150, hold=10):
+    """四级评估框架：基线 bot（参考）vs HRL 智能体，各打 L1/L2/L3，带 95% CI。
+
+    回答：不同方法在可靠测量下，各层能力到底如何。
+    """
+    from .eval import evaluate_tiers, baseline_agent_factory
+    from .goal import GoalNet, gen_goal_data, train_goal_policy
+    from .hrl import HighLevelNet, train_high_level, hrl_agent_factory
+
+    print("=== 四级评估（50 种子 + 95% CI）===")
+
+    # 参考：基线 bot
+    print("参考 · 基线 bot：")
+    evaluate_tiers(baseline_agent_factory(seed=0), n_games=n_games, size=5, max_turns=80)
+
+    # HRL 智能体
+    X, y = gen_goal_data(n=300, seed=0)
+    net_l = train_goal_policy(GoalNet(size=5), X, y, epochs=15)
+    net_h = HighLevelNet(size=5)
+    env_factory = lambda: Env(size=5, seed=np.random.randint(0, 100000), max_turns=80)
+    train_high_level(net_h, net_l, env_factory, n_episodes=n_episodes, hold=hold)
+    print("HRL 智能体（高层学意图 + 低层执行）：")
+    return evaluate_tiers(hrl_agent_factory(net_h, net_l, hold), n_games=n_games, size=5, max_turns=80)
+
+
 ALL_EXPERIMENTS = {
     "fsp": run_fixed_strategic_plan,
     "ablation": run_value_mix_ablation,
@@ -228,6 +253,7 @@ ALL_EXPERIMENTS = {
     "goal": run_goal_conditioned,
     "hrl": run_hrl,
     "temporal": run_temporal_ablation,
+    "eval": run_eval_tiers,
 }
 
 
