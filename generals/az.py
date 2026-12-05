@@ -52,11 +52,15 @@ class MCTSNode:
 class MCTS:
     """AlphaZero 蒙特卡洛树搜索：用网络指导搜索，返回改进后的策略分布。"""
 
-    def __init__(self, net, n_sims=50, c_puct=1.0, size=10):
+    def __init__(self, net, n_sims=50, c_puct=1.0, size=10, value_mix=0.3):
         self.net = net
         self.n_sims = n_sims
         self.c_puct = c_puct
         self.size = size
+        # MCTS 叶节点估值 = win + value_mix * adv。win 是「真目标」但冷启动时几乎
+        # 平坦（warm start 学出「打随机 bot 基本都赢」→ 对己方走法无区分度），
+        # adv 头有密集信号，用来 bootstrap 搜索、产生非和棋对局，反哺 win 头。
+        self.value_mix = value_mix
 
     def search(self, env):
         """从 env 出发做 n_sims 次模拟，返回 400 维的策略分布（按访问次数）。"""
@@ -110,17 +114,18 @@ class MCTS:
         acts = node.env.legal_actions(node.player)
         x = torch.from_numpy(node.env.to_channels(node.player)).unsqueeze(0)
         with torch.no_grad():
-            logits, win, _ = self.net(x)   # MCTS 用 win 头做叶节点估值
+            logits, win, adv = self.net(x)
+        value = win.item() + self.value_mix * adv.item()  # win 为主，adv 辅助 bootstrap
         if not acts:
             node.P = np.zeros(self.size * self.size * N_DIRS, dtype=np.float32)
             node.is_terminal = True  # 无合法着法：停止展开该分支
-            return win.item()
+            return value
         probs = torch.softmax(logits[0], dim=0).numpy()
         masked = np.zeros_like(probs)
         masked[acts] = probs[acts]
         s = masked.sum()
         node.P = masked / s if s > 0 else np.full_like(masked, 1.0 / len(acts))
-        return win.item()
+        return value
 
     def _backup(self, node, value):
         while node is not None:
