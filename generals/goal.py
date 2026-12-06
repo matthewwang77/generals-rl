@@ -112,17 +112,41 @@ def train_goal_policy(net, X, y, epochs=15, lr=1e-3, batch_size=64):
 
 
 def goal_act(net, env, player, goal):
-    """目标条件化网络的走子：朝 goal 走，能吃就吃。"""
+    """目标条件化网络的走子：朝 goal 走，能吃就吃；打不过就等待（攒兵）。
+
+    守门（对齐 BaselineBot._march 的「攻不下不硬上」）：只保留「朝目标推进、且
+    落点不是打不过的受守格」的走子；若没有，返回 None（本回合不动、继续攒兵）。
+    """
     acts = env.legal_actions(player)
     if not acts:
         return None
     if goal is None:
         return None
+    n = env.size
+    gr, gc = goal
+
+    safe = []
+    for a in acts:
+        d = a % N_DIRS; src = a // N_DIRS
+        r, c = src // n, src % n
+        dr, dc = DIRS[d]; rr, cc = r + dr, c + dc
+        # 只进不退（朝目标）
+        if abs(rr - gr) + abs(cc - gc) >= abs(r - gr) + abs(c - gc):
+            continue
+        # 打不过的受守格（敌方/中立有兵且 m<=de）：不硬上
+        de = env.army[rr, cc]
+        if de > 0 and env.owner[rr, cc] != player and env.army[r, c] - 1 <= de:
+            continue
+        safe.append(a)
+
+    if not safe:
+        return None  # 没有安全推进的走子 → 等待攒兵
+
     x = torch.from_numpy(to_goal_channels(env, player, goal)).unsqueeze(0)
     with torch.no_grad():
         logits = net(x)[0].numpy()
     mask = np.full(n_actions(env.size), -1e9, dtype=np.float32)
-    mask[acts] = 0.0
+    mask[safe] = 0.0
     return int(np.argmax(logits + mask))
 
 
