@@ -94,6 +94,23 @@ def gen_goal_data_baseline(n_games=200, size=5, seed=0):
     return np.stack(X).astype(np.float32), np.array(y, dtype=np.int64)
 
 
+def rally_point(env, player):
+    """动态集结点：优先中立城堡（攒够就能占、有经济），否则敌将军（准备总攻）。
+
+    比固定「朝己方将军集结」更省路：城堡/敌将军在哪，散兵就往哪收，避免收完再重新开拔。
+    """
+    from .engine import P2
+    enemy = P1 if player == P2 else P2
+    mine = [tuple(x) for x in np.argwhere(env.owner == player)]
+    castles = [tuple(x) for x in np.argwhere(env.city & (env.owner == EMPTY))]
+    if castles and mine:
+        return min(castles, key=lambda t: min(abs(r - t[0]) + abs(c - t[1]) for r, c in mine))
+    g = np.argwhere(env.general & (env.owner == enemy))
+    if len(g):
+        return tuple(g[0])
+    return None
+
+
 def train_goal_policy(net, X, y, epochs=15, lr=1e-3, batch_size=64):
     opt = torch.optim.Adam(net.parameters(), lr=lr)
     ce = nn.CrossEntropyLoss()

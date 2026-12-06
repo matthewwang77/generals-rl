@@ -358,21 +358,28 @@ def run_opening_ablation(n_games=20, n_episodes=150, hold=10):
     回答：早期扇形扩张能否让 agent 击败堡垒。关键看 A1 vs A2。
     """
     from .fortress import run_fortress_diagnostic
-    from .goal import GoalNet, gen_goal_data_baseline, train_goal_policy, goal_act
+    from .goal import GoalNet, gen_goal_data_baseline, train_goal_policy, goal_act, rally_point
     from .hrl import HighLevelNet, train_high_level, hrl_agent_factory
     from .oracle import oracle_agent_factory
     from .opening import search_opening
 
     class FanoutGatherAgent:
-        """扇形抢地（前 fanout_turns 回合）→ 集结散兵（朝己方将军收 gather_turns 回合）→ delegate。"""
-        def __init__(self, net_l, delegate, fanout_turns=25, gather_turns=0):
+        """扇形抢地 → 集结（朝 rally 目标）→ delegate。rally="general" 或 "dynamic"。"""
+        def __init__(self, net_l, delegate, fanout_turns=25, gather_turns=0, rally="general"):
             self.net_l = net_l
             self.delegate = delegate
             self.fanout_turns = fanout_turns
             self.gather_turns = gather_turns
+            self.rally = rally
             self.opening = None
             self.idx = 0
             self.gather_count = 0
+
+        def _rally_target(self, env, player):
+            if self.rally == "dynamic":
+                return rally_point(env, player)
+            g = np.argwhere(env.general & (env.owner == player))
+            return tuple(g[0]) if len(g) else None
 
         def act(self, env, player):
             if self.opening is None:
@@ -388,9 +395,9 @@ def run_opening_ablation(n_games=20, n_episodes=150, hold=10):
                     return a
             if self.gather_count < self.gather_turns:
                 self.gather_count += 1
-                g = np.argwhere(env.general & (env.owner == player))
-                if len(g):
-                    a = goal_act(self.net_l, env, player, tuple(g[0]))
+                t = self._rally_target(env, player)
+                if t is not None:
+                    a = goal_act(self.net_l, env, player, t)
                     if a is not None:
                         return a
             return self.delegate.act(env, player)
@@ -417,6 +424,10 @@ def run_opening_ablation(n_games=20, n_episodes=150, hold=10):
     run_fortress_diagnostic(lambda: FanoutGatherAgent(net_l, hrl_factory(),
                                                       fanout_turns=0, gather_turns=25),
                             n_games=n_games)
+    print("=== A5 Learned HRL + 扇形 + 动态集结 ===")
+    run_fortress_diagnostic(lambda: FanoutGatherAgent(net_l, hrl_factory(),
+                                                      gather_turns=25, rally="dynamic"),
+                            n_games=n_games)
     print("=== C1 Oracle（无开局）===")
     run_fortress_diagnostic(oracle_factory, n_games=n_games)
     print("=== C2 Oracle + 扇形开局 ===")
@@ -427,6 +438,10 @@ def run_opening_ablation(n_games=20, n_episodes=150, hold=10):
     print("=== C4 Oracle + 只集结（无扇形）===")
     run_fortress_diagnostic(lambda: FanoutGatherAgent(net_l, oracle_factory(),
                                                       fanout_turns=0, gather_turns=25),
+                            n_games=n_games)
+    print("=== C5 Oracle + 扇形 + 动态集结 ===")
+    run_fortress_diagnostic(lambda: FanoutGatherAgent(net_l, oracle_factory(),
+                                                      gather_turns=25, rally="dynamic"),
                             n_games=n_games)
 
 
