@@ -413,12 +413,20 @@ def run_opening_ablation(n_games=20, n_episodes=150, hold=10):
     print("=== A3 Learned HRL + 扇形 + 集结 ===")
     run_fortress_diagnostic(lambda: FanoutGatherAgent(net_l, hrl_factory(), gather_turns=25),
                             n_games=n_games)
+    print("=== A4 Learned HRL + 只集结（无扇形）===")
+    run_fortress_diagnostic(lambda: FanoutGatherAgent(net_l, hrl_factory(),
+                                                      fanout_turns=0, gather_turns=25),
+                            n_games=n_games)
     print("=== C1 Oracle（无开局）===")
     run_fortress_diagnostic(oracle_factory, n_games=n_games)
     print("=== C2 Oracle + 扇形开局 ===")
     run_fortress_diagnostic(lambda: FanoutGatherAgent(net_l, oracle_factory()), n_games=n_games)
     print("=== C3 Oracle + 扇形 + 集结 ===")
     run_fortress_diagnostic(lambda: FanoutGatherAgent(net_l, oracle_factory(), gather_turns=25),
+                            n_games=n_games)
+    print("=== C4 Oracle + 只集结（无扇形）===")
+    run_fortress_diagnostic(lambda: FanoutGatherAgent(net_l, oracle_factory(),
+                                                      fanout_turns=0, gather_turns=25),
                             n_games=n_games)
 
 
