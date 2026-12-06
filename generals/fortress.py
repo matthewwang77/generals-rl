@@ -25,44 +25,48 @@ def _blank(size=5, max_turns=80):
     return env
 
 
-def _setup_attacker(env):
-    """攻击方统一从 1 兵起步 + 附近一座 40 兵中立城堡（对齐完整游戏的经济）。"""
+def _setup_attacker(env, rng):
+    """攻击方统一从 1 兵起步 + 附近一座中立城堡（兵力随 seed 变化，对齐完整游戏经济）。"""
     env.owner[1, 1] = P1; env.army[1, 1] = 1; env.general[1, 1] = True
-    env.city[2, 1] = True; env.army[2, 1] = 40
+    env.city[2, 1] = True; env.army[2, 1] = int(rng.integers(35, 46))
 
 
-def f1_weak_defense():
+def f1_weak_defense(seed=0):
     """F1 弱防守：少量兵力驻守将军。"""
+    rng = np.random.default_rng(seed)
     env = _blank()
-    _setup_attacker(env)
-    env.owner[3, 3] = P2; env.army[3, 3] = 5; env.general[3, 3] = True
+    _setup_attacker(env, rng)
+    env.owner[3, 3] = P2; env.army[3, 3] = int(rng.integers(3, 8)); env.general[3, 3] = True
     return env
 
 
-def f2_concentrated_defense():
+def f2_concentrated_defense(seed=0):
     """F2 集中防守：兵力集中成一股驻守将军旁。"""
+    rng = np.random.default_rng(seed)
     env = _blank()
-    _setup_attacker(env)
-    env.owner[3, 3] = P2; env.army[3, 3] = 5; env.general[3, 3] = True
-    env.owner[2, 3] = P2; env.army[2, 3] = 12
+    _setup_attacker(env, rng)
+    env.owner[3, 3] = P2; env.army[3, 3] = int(rng.integers(3, 8)); env.general[3, 3] = True
+    env.owner[2, 3] = P2; env.army[2, 3] = int(rng.integers(10, 16))
     return env
 
 
-def f3_distributed_defense():
+def f3_distributed_defense(seed=0):
     """F3 分散防守：兵力分散在将军周围多个方向。"""
+    rng = np.random.default_rng(seed)
     env = _blank()
-    _setup_attacker(env)
-    env.owner[3, 3] = P2; env.army[3, 3] = 5; env.general[3, 3] = True
-    env.owner[2, 3] = P2; env.army[2, 3] = 6
-    env.owner[3, 2] = P2; env.army[3, 2] = 6
+    _setup_attacker(env, rng)
+    env.owner[3, 3] = P2; env.army[3, 3] = int(rng.integers(3, 8)); env.general[3, 3] = True
+    env.owner[2, 3] = P2; env.army[2, 3] = int(rng.integers(5, 9))
+    env.owner[3, 2] = P2; env.army[3, 2] = int(rng.integers(5, 9))
     return env
 
 
-def f4_reinforced_fortress():
+def f4_reinforced_fortress(seed=0):
     """F4 增援堡垒：敌方将军持续产兵滚雪球（近似 pass bot 完整游戏）。"""
+    rng = np.random.default_rng(seed)
     env = _blank()
-    _setup_attacker(env)
-    env.owner[3, 3] = P2; env.army[3, 3] = 1; env.general[3, 3] = True
+    _setup_attacker(env, rng)
+    env.owner[3, 3] = P2; env.army[3, 3] = int(rng.integers(1, 4)); env.general[3, 3] = True
     return env
 
 
@@ -108,7 +112,7 @@ def run_fortress_diagnostic(agent_factory, n_games=20, verbose=True):
         attrs = {"army_at_first": [], "conc_at_first": [], "max_conc": [],
                  "first_attack": [], "turns": []}
         for g in range(n_games):
-            env = make()
+            env = make(seed=g)
             agent = agent_factory()
             m = record_game(agent, env)
             wins += m["win"]
