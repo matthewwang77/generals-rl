@@ -40,11 +40,11 @@ def f1_weak_defense():
 
 
 def f2_concentrated_defense():
-    """F2 集中防守：大量兵力集中在将军旁的城堡。"""
+    """F2 集中防守：兵力集中成一股驻守将军旁。"""
     env = _blank()
     _setup_attacker(env)
-    env.owner[3, 3] = P2; env.army[3, 3] = 10; env.general[3, 3] = True
-    env.owner[2, 3] = P2; env.army[2, 3] = 30; env.city[2, 3] = True
+    env.owner[3, 3] = P2; env.army[3, 3] = 5; env.general[3, 3] = True
+    env.owner[2, 3] = P2; env.army[2, 3] = 12
     return env
 
 
@@ -52,9 +52,9 @@ def f3_distributed_defense():
     """F3 分散防守：兵力分散在将军周围多个方向。"""
     env = _blank()
     _setup_attacker(env)
-    env.owner[3, 3] = P2; env.army[3, 3] = 8; env.general[3, 3] = True
-    env.owner[2, 3] = P2; env.army[2, 3] = 10
-    env.owner[3, 2] = P2; env.army[3, 2] = 10
+    env.owner[3, 3] = P2; env.army[3, 3] = 5; env.general[3, 3] = True
+    env.owner[2, 3] = P2; env.army[2, 3] = 6
+    env.owner[3, 2] = P2; env.army[3, 2] = 6
     return env
 
 
