@@ -25,38 +25,44 @@ def _blank(size=5, max_turns=60):
     return env
 
 
+def _setup_attacker(env):
+    """攻击方统一从 1 兵起步 + 附近一座 40 兵中立城堡（对齐完整游戏的经济）。"""
+    env.owner[1, 1] = P1; env.army[1, 1] = 1; env.general[1, 1] = True
+    env.city[2, 1] = True; env.army[2, 1] = 40
+
+
 def f1_weak_defense():
     """F1 弱防守：少量兵力驻守将军。"""
     env = _blank()
-    env.owner[1, 1] = P1; env.army[1, 1] = 30; env.general[1, 1] = True
-    env.owner[3, 3] = P2; env.army[3, 3] = 10; env.general[3, 3] = True
+    _setup_attacker(env)
+    env.owner[3, 3] = P2; env.army[3, 3] = 5; env.general[3, 3] = True
     return env
 
 
 def f2_concentrated_defense():
     """F2 集中防守：大量兵力集中在将军旁的城堡。"""
     env = _blank()
-    env.owner[1, 1] = P1; env.army[1, 1] = 50; env.general[1, 1] = True
-    env.owner[3, 3] = P2; env.army[3, 3] = 20; env.general[3, 3] = True
-    env.owner[2, 3] = P2; env.army[2, 3] = 40; env.city[2, 3] = True
+    _setup_attacker(env)
+    env.owner[3, 3] = P2; env.army[3, 3] = 10; env.general[3, 3] = True
+    env.owner[2, 3] = P2; env.army[2, 3] = 30; env.city[2, 3] = True
     return env
 
 
 def f3_distributed_defense():
     """F3 分散防守：兵力分散在将军周围多个方向。"""
     env = _blank()
-    env.owner[1, 1] = P1; env.army[1, 1] = 40; env.general[1, 1] = True
-    env.owner[3, 3] = P2; env.army[3, 3] = 15; env.general[3, 3] = True
-    env.owner[2, 3] = P2; env.army[2, 3] = 15
-    env.owner[3, 2] = P2; env.army[3, 2] = 15
+    _setup_attacker(env)
+    env.owner[3, 3] = P2; env.army[3, 3] = 8; env.general[3, 3] = True
+    env.owner[2, 3] = P2; env.army[2, 3] = 10
+    env.owner[3, 2] = P2; env.army[3, 2] = 10
     return env
 
 
 def f4_reinforced_fortress():
-    """F4 增援堡垒：敌方将军持续产兵（近似 pass bot 的滚雪球）。"""
+    """F4 增援堡垒：敌方将军持续产兵滚雪球（近似 pass bot 完整游戏）。"""
     env = _blank()
-    env.owner[1, 1] = P1; env.army[1, 1] = 40; env.general[1, 1] = True
-    env.owner[3, 3] = P2; env.army[3, 3] = 25; env.general[3, 3] = True
+    _setup_attacker(env)
+    env.owner[3, 3] = P2; env.army[3, 3] = 1; env.general[3, 3] = True
     return env
 
 
