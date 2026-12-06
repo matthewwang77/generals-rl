@@ -352,6 +352,60 @@ def run_fortress(n_games=20, n_episodes=150, hold=10):
     run_fortress_diagnostic(hrl_agent_factory(net_h, net_l, hold), n_games=n_games)
 
 
+def run_opening_ablation(n_games=20, n_episodes=150, hold=10):
+    """Stage 14A：扇形开局是否带来足够经济优势（A1/A2/C1/C2 对照）。
+
+    回答：早期扇形扩张能否让 agent 击败堡垒。关键看 A1 vs A2。
+    """
+    from .fortress import run_fortress_diagnostic
+    from .goal import GoalNet, gen_goal_data_baseline, train_goal_policy
+    from .hrl import HighLevelNet, train_high_level, hrl_agent_factory
+    from .oracle import oracle_agent_factory
+    from .opening import search_opening
+
+    class FanoutAgent:
+        """先 search_opening 扇形抢地（前 fanout_turns 回合），再切到 delegate。"""
+        def __init__(self, delegate, fanout_turns=25):
+            self.delegate = delegate
+            self.fanout_turns = fanout_turns
+            self.opening = None
+            self.idx = 0
+
+        def act(self, env, player):
+            if self.opening is None:
+                self.opening = search_opening(env, player,
+                                              horizon_turns=self.fanout_turns, beam=60)
+                self.idx = 0
+            while self.idx < len(self.opening):
+                a = self.opening[self.idx]
+                self.idx += 1
+                if a is None:
+                    return None
+                if a in env.legal_actions(player):
+                    return a
+            return self.delegate.act(env, player)
+
+    _seed_everything(0)
+    X, y = gen_goal_data_baseline(n_games=150, seed=0)
+    net_l = train_goal_policy(GoalNet(size=5), X, y, epochs=15)
+    net_h = HighLevelNet(size=5)
+    env_factory = lambda s: Env(size=5, seed=s, max_turns=80)
+    train_high_level(net_h, net_l, env_factory, n_episodes=n_episodes, hold=hold,
+                     terminal_scale=0.0, objective_scale=0.0)
+
+    hrl_factory = hrl_agent_factory(net_h, net_l, hold)
+    oracle_factory = oracle_agent_factory(net_l)
+
+    print("=== A1 Learned HRL（无开局）===")
+    run_fortress_diagnostic(hrl_factory, n_games=n_games)
+    print("=== A2 Learned HRL + 扇形开局 ===")
+    run_fortress_diagnostic(lambda: FanoutAgent(hrl_factory()), n_games=n_games)
+    print("=== C1 Oracle（无开局）===")
+    run_fortress_diagnostic(oracle_factory, n_games=n_games)
+    print("=== C2 Oracle + 扇形开局 ===")
+    run_fortress_diagnostic(lambda: FanoutAgent(oracle_factory()), n_games=n_games)
+
+
 ALL_EXPERIMENTS = {
     "fsp": run_fixed_strategic_plan,
     "ablation": run_value_mix_ablation,
@@ -363,6 +417,7 @@ ALL_EXPERIMENTS = {
     "reward": run_reward_ablation,
     "oracle": run_strategic_oracle,
     "fortress": run_fortress,
+    "opening": run_opening_ablation,
 }
 
 
