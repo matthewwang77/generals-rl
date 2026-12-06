@@ -78,8 +78,9 @@ def record_game(agent, env):
     """玩一局（P2 静止防守），记录战略行为指标。"""
     n = env.size
     first_attack = None
-    army_at_first = conc_at_first = 0.0
+    army_at_first = conc_at_first = movable_at_first = 0.0
     max_conc = 0.0
+    min_movable = 1.0
     while not env.done:
         p = env.current_player()
         if p == P1:
@@ -92,16 +93,22 @@ def record_game(agent, env):
                     first_attack = env.turn
                     mine = env.army[env.owner == P1]
                     army_at_first = float(mine.sum())
+                    land = int((env.owner == P1).sum())
+                    free = float(mine.sum() - land)
                     conc_at_first = float(mine.max() / mine.sum()) if mine.sum() > 0 else 0.0
+                    movable_at_first = free / mine.sum() if mine.sum() > 0 else 0.0
             env.step_one(a)
         else:
             env.step_one(None)  # 防守方不动
         mine = env.army[env.owner == P1]
         if mine.sum() > 0:
             max_conc = max(max_conc, float(mine.max() / mine.sum()))
+            land = int((env.owner == P1).sum())
+            min_movable = min(min_movable, float(mine.sum() - land) / mine.sum())
     return {"win": env.winner == P1, "draw": env.winner is None,
             "first_attack": first_attack, "army_at_first": army_at_first,
-            "conc_at_first": conc_at_first, "max_conc": max_conc, "turns": env.turn}
+            "conc_at_first": conc_at_first, "movable_at_first": movable_at_first,
+            "max_conc": max_conc, "min_movable": min_movable, "turns": env.turn}
 
 
 def run_fortress_diagnostic(agent_factory, n_games=20, verbose=True):
@@ -109,8 +116,8 @@ def run_fortress_diagnostic(agent_factory, n_games=20, verbose=True):
     results = {}
     for name, make in FORTRESS.items():
         wins = never_attack = 0
-        attrs = {"army_at_first": [], "conc_at_first": [], "max_conc": [],
-                 "first_attack": [], "turns": []}
+        attrs = {"army_at_first": [], "conc_at_first": [], "movable_at_first": [],
+                 "max_conc": [], "min_movable": [], "first_attack": [], "turns": []}
         for g in range(n_games):
             env = make(seed=g)
             agent = agent_factory()
@@ -128,11 +135,14 @@ def run_fortress_diagnostic(agent_factory, n_games=20, verbose=True):
             "avg_first_attack": float(np.mean(attrs["first_attack"])) if attrs["first_attack"] else None,
             "avg_army_at_first": float(np.mean(attrs["army_at_first"])) if attrs["army_at_first"] else None,
             "avg_conc_at_first": float(np.mean(attrs["conc_at_first"])) if attrs["conc_at_first"] else None,
+            "avg_movable_at_first": float(np.mean(attrs["movable_at_first"])) if attrs["movable_at_first"] else None,
             "avg_max_conc": float(np.mean(attrs["max_conc"])) if attrs["max_conc"] else None,
+            "avg_min_movable": float(np.mean(attrs["min_movable"])) if attrs["min_movable"] else None,
         }
         if verbose:
             r = results[name]
             print(f"  {name}: 胜率 {r['win_rate']:.2f} | 从未进攻 {r['never_attack']:.2f} | "
                   f"首攻回合 {r['avg_first_attack']} | 首攻兵力 {r['avg_army_at_first']:.0f} | "
-                  f"首攻集中度 {r['avg_conc_at_first']:.2f} | 最大集中度 {r['avg_max_conc']:.2f}")
+                  f"首攻集中度 {r['avg_conc_at_first']:.2f} | 首攻可调动比 {r['avg_movable_at_first']:.2f} | "
+                  f"最低可调动比 {r['avg_min_movable']:.2f}")
     return results
