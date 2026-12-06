@@ -182,15 +182,30 @@
 
 **结论**：堡垒攻坚不是抽象时序问题，而是一套**具体的、可量化的积累效率编排**（扇形抢地带来的经济差），难以用简单规则拆解。
 
+### 阶段 14：Economic Opening Ablation——扇形与集结都补上，仍差「交织」
+
+针对阶段 13 的「8 个空地是胜负手」假设，做 counterfactual 实验（并给场景加了种子变化，修正了「20 局其实是 1 个固定场景」的问题）。
+
+**14A 扇形开局消融**（A1/A2/C1/C2）：
+- 给 agent 加上 `search_opening` 扇形开局，**还是 0%**。
+- 扇形确实抢了地（F2 从「从不进攻」变成 44回合·62兵），但把兵摊薄了（集中度 0.32），反而打不动。
+- **那 8 个空地不是胜负手**——光有扇形不够。
+
+**14B 集结消融**（A3/C3 = 扇形 + 集结）：
+- 加「朝己方将军收拢散兵」的集结阶段后，集中度 0.32→0.63、兵力 55→75——**集结确实是缺失的一环**。
+- 但**还是 0%**，F4 对全部六个 agent 都是「从不进攻」。
+
+**核心结论：顺序拼接 ≠ 交织协调。** 堡垒攻坚的经济账（占城堡花 41 兵 → 吃完只剩 2 vs 敌方 43）在 80 回合内无解，除非像 BaselineBot 那样把「扇形、集结、占城、攒兵、择时」**交织在一起**、每步协调，抢在第 ~32 回合就把城堡拿下。用「先扇形 → 再集结 → 再代理」的顺序串联复现不出这种交织。
+
 ---
 
 ## 四、核心结论
 
-经过 **13 个阶段、11 种方法**逐一尝试、排除和分解，得出一个**被实验证据支撑**的结论：
+经过 **14 个阶段、12 种方法**逐一尝试、排除和分解，得出一个**被实验证据支撑**的结论：
 
-> **这个游戏确实难，但难点是具体、可分解、可量化的。第一步瓶颈是「低层走子执行」——用 BaselineBot 的 Dijkstra 行军补上后，RL 第一次真正学会了玩（56% vs Pass、82% vs Random）。第二步瓶颈（堡垒攻坚）被 Fortress Diagnostic 精确归因到「经济积累效率」：赢棋需要「扇形抢地 → 占城堡 → 攒兵 → 择时总攻」整套编排，缺一步就差 ~8 兵的经济、就差最后那口气。**
+> **这个游戏确实难，但难点是具体、可分解、可量化的。第一步瓶颈是「低层走子执行」——用 BaselineBot 的 Dijkstra 行军补上后，RL 第一次真正学会了玩（56% vs Pass、82% vs Random）。第二步瓶颈（堡垒攻坚）被精确归因到「经济积累」：占城堡的 41 兵沉没成本让 agent 永远追不平。更深一层，堡垒攻坚需要的不是几个阶段的顺序拼接，而是「扇形、集结、占城、攒兵、择时」的**交织协调**——这是当前的真正研究前沿。**
 
-这条结论的价值在于它经历了一个完整的科学过程：先用对照实验（Fixed Strategic Plan、Strategic Oracle）**排除**了迷雾、感知、编码、战略持续性；再用**评估框架 + 复现性修复**保证测量可信；用 Strategic Oracle **分解**出「低层执行」主瓶颈并修复，把负结果翻成正结果；最后用 Fortress Diagnostic 把剩余失败**量化**到「经济积累」这个具体机制。
+这条结论的价值在于它经历了一个完整的科学过程：先用对照实验（Fixed Strategic Plan、Strategic Oracle）**排除**了迷雾、感知、编码、战略持续性；再用**评估框架 + 复现性修复**保证测量可信；用 Strategic Oracle **分解**出「低层执行」主瓶颈并修复，把负结果翻成正结果；用 Fortress Diagnostic 把剩余失败**量化**到「经济积累」；最后用 Opening Ablation 的 counterfactual **否定**了「8 个空地是胜负手」的假设，把结论推进到「交织协调」。
 
 ---
 
@@ -198,8 +213,8 @@
 
 1. **工程完整性**：引擎、AI、回放、对战、训练管线一应俱全，可复现。
 2. **方法论**：每个实验回答一个问题，通过对照实验（Fixed Strategic Plan、Strategic Oracle、Fortress Diagnostic）精确定位瓶颈，而不是靠猜；用四级评估框架 + 置信区间 + 多种子，保证结论不是随机种子或测量误差的假象。
-3. **从负结果到正结果的完整闭环**：不是「调参调到赢」，而是「11 种方法试了、负结果如实记录、再用 Oracle 实验找到隐藏主瓶颈、修复后 RL 第一次真正学会（56–82%）、最后用 Fortress Diagnostic 把剩余失败量化到经济积累」——这比单纯报一个高胜率更有研究价值。
-4. **可继续的方向**：把 `search_opening`（扇形开局）接进 Oracle 补齐「经济积累」这一环、Opportunity Cost 奖励、Hindsight Experience Replay（HER）。
+3. **从负结果到正结果的完整闭环**：不是「调参调到赢」，而是「12 种方法试了、负结果如实记录、再用 Oracle 实验找到隐藏主瓶颈、修复后 RL 第一次真正学会（56–82%）、用 Fortress Diagnostic 把剩余失败量化到经济积累、用 Opening Ablation 的 counterfactual 否定「扇形即胜负手」」——这比单纯报一个高胜率更有研究价值。
+4. **可继续的方向**：真正的 Hierarchical Option（让高层学何时「交织」扇形/集结/占城/进攻，而非顺序拼接）、Opportunity Cost 奖励、Hindsight Experience Replay（HER）。
 
 ---
 
@@ -218,6 +233,7 @@ python -m generals.experiments eval           # 四级评估框架
 python -m generals.experiments reward         # 奖励消融（多种子配对）
 python -m generals.experiments oracle         # Strategic Oracle（定位低层执行瓶颈）
 python -m generals.experiments fortress       # Fortress Diagnostic（分解堡垒失败模式）
+python -m generals.experiments opening        # Opening Ablation（扇形/集结消融）
 ```
 
 代码结构：`generals/engine.py`（引擎）、`generals/az.py`（AlphaZero）、`generals/scenarios.py` + `curriculum.py`（课程）、`generals/goal.py`（目标条件化）、`generals/hrl.py`（分层 RL）、`generals/oracle.py`（战略 Oracle）、`generals/fortress.py`（堡垒诊断）、`generals/eval.py`（评估框架）、`generals/experiments.py`（诊断实验）。
