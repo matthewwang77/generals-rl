@@ -95,17 +95,23 @@ def gen_goal_data_baseline(n_games=200, size=5, seed=0):
 
 
 def rally_point(env, player):
-    """动态集结点：优先中立城堡（攒够就能占、有经济），否则敌将军（准备总攻）。
+    """动态集结点：必须是「己方格」（散兵能增援上去、收成一股），不是被挡住的城堡。
 
-    比固定「朝己方将军集结」更省路：城堡/敌将军在哪，散兵就往哪收，避免收完再重新开拔。
+    优先选城堡旁的己方格（staging tile，离城堡最近、兵力最多），否则己方将军。
     """
-    from .engine import P2
+    from .engine import P2, DIRS
     enemy = P1 if player == P2 else P2
-    mine = [tuple(x) for x in np.argwhere(env.owner == player)]
     castles = [tuple(x) for x in np.argwhere(env.city & (env.owner == EMPTY))]
-    if castles and mine:
-        return min(castles, key=lambda t: min(abs(r - t[0]) + abs(c - t[1]) for r, c in mine))
-    g = np.argwhere(env.general & (env.owner == enemy))
+    for c in castles:
+        best_stage, best_army = None, -1
+        for dr, dc in DIRS:
+            rr, cc = int(c[0]) + dr, int(c[1]) + dc
+            if 0 <= rr < env.size and 0 <= cc < env.size and env.owner[rr, cc] == player:
+                if env.army[rr, cc] > best_army:
+                    best_army = int(env.army[rr, cc]); best_stage = (rr, cc)
+        if best_stage is not None:
+            return best_stage
+    g = np.argwhere(env.general & (env.owner == player))
     if len(g):
         return tuple(g[0])
     return None
