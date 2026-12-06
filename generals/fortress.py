@@ -12,7 +12,7 @@ import numpy as np
 from .engine import Env, P1, P2, EMPTY, DIRS, N_DIRS
 
 
-def _blank(size=5, max_turns=60):
+def _blank(size=5, max_turns=80):
     env = Env(size=size, max_turns=max_turns)
     env.owner[:] = EMPTY
     env.army[:] = 0
