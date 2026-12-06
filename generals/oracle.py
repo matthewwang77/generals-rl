@@ -134,6 +134,13 @@ def baseline_oracle(env, player):
     if gen_seen:
         return "attack", enemy_general
 
+    # 5b. 有中立城堡 → 优先占城堡攒经济（低层守门会自动「攒够了才吃」）
+    castles = np.argwhere(env.city & (env.owner == EMPTY) & vis)
+    if len(castles):
+        t = _closest_tile(env, player, castles)
+        if t is not None:
+            return "castle", t
+
     # 5. 扩张：朝敌方国王塔方向的空地
     empty = np.argwhere((env.owner == EMPTY) & (env.army == 0) & vis)
     if len(empty) and int((env.owner == player).sum()) < 25:
